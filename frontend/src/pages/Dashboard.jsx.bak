@@ -1,0 +1,607 @@
+import React, { useState, useEffect, useRef } from 'react';
+import Sidebar from '../components/Sidebar';
+import { attendanceAPI } from '../services/api';
+
+// ── Statistika kartochkasi (kichraytirilgan) ────────────────────────────
+function StatCard({ icon, title, value, color, bg }) {
+  return (
+    <div className={`${bg} rounded-xl p-4 shadow-sm`}>
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xl">{icon}</span>
+        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${color}`}>bugun</span>
+      </div>
+      <p className="text-2xl font-bold text-gray-800">{value ?? '—'}</p>
+      <p className="text-xs text-gray-500 mt-1">{title}</p>
+    </div>
+  );
+}
+
+function LiveCameraView({ onClose }) {
+  const videoRef = useRef(null);
+  const [isActive, setIsActive] = useState(false);
+  const [error, setError] = useState('');
+  const streamRef = useRef(null);
+
+  const startCamera = async () => {
+    try {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        video: true,
+        audio: false 
+      });
+      
+      streamRef.current = stream;
+      
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        try {
+          await videoRef.current.play();
+          setIsActive(true);
+          setError('');
+        } catch (playError) {
+          console.error('Play xatosi:', playError);
+          setError('Videoni ishga tushirishda xatolik');
+        }
+      }
+    } catch (err) {
+      console.error('Kamera xatosi:', err);
+      setError('Kamerani ochish mumkin emas. Ruxsatlarni tekshiring.');
+    }
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsActive(false);
+  };
+
+  useEffect(() => {
+    startCamera();
+    return () => stopCamera();
+  }, []);
+
+  return (
+    <div className="bg-white rounded-xl shadow-lg p-6 w-full max-w-2xl mx-auto">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-xl font-bold text-gray-800">📹 Jonli Kamera</h2>
+        <button
+          onClick={() => {
+            stopCamera();
+            onClose();
+          }}
+          className="text-gray-400 hover:text-gray-600 text-2xl"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="relative bg-black rounded-xl overflow-hidden" style={{ aspectRatio: '16/9' }}>
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="w-full h-full object-cover"
+        />
+        
+        {!isActive && !error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
+            <div className="text-center text-gray-400">
+              <span className="text-5xl mb-3 block">📷</span>
+              <p className="text-base">Kamera ishga tushirilmoqda...</p>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-gray-900 bg-opacity-90">
+            <div className="text-center text-red-400 p-4">
+              <span className="text-5xl mb-3 block">⚠️</span>
+              <p className="text-base">{error}</p>
+              <button
+                onClick={startCamera}
+                className="mt-3 bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-base"
+              >
+                Qayta urinish
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isActive && (
+          <div className="absolute top-3 left-3 bg-green-500 text-white text-sm px-3 py-1.5 rounded-full flex items-center gap-1.5">
+            <span className="w-2 h-2 bg-white rounded-full animate-pulse"></span>
+            JONLI
+          </div>
+        )}
+      </div>
+
+      <div className="flex gap-3 mt-4">
+        {!isActive ? (
+          <button
+            onClick={startCamera}
+            className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl text-base font-medium flex items-center justify-center gap-2"
+          >
+            ▶ Qayta ulash
+          </button>
+        ) : (
+          <button
+            onClick={stopCamera}
+            className="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl text-base font-medium flex items-center justify-center gap-2"
+          >
+            ⏹ To'xtatish
+          </button>
+        )}
+        <button
+          onClick={() => {
+            if (videoRef.current && isActive) {
+              const canvas = document.createElement('canvas');
+              canvas.width = videoRef.current.videoWidth;
+              canvas.height = videoRef.current.videoHeight;
+              canvas.getContext('2d').drawImage(videoRef.current, 0, 0);
+              const link = document.createElement('a');
+              link.download = 'screenshot.png';
+              link.href = canvas.toDataURL('image/png');
+              link.click();
+            }
+          }}
+          className="bg-gray-100 hover:bg-gray-200 text-gray-600 p-3 rounded-xl"
+          title="Suratga olish"
+        >
+          <span className="text-2xl">📸</span>
+        </button>
+      </div>
+
+      <div className="mt-3 text-sm text-gray-400 text-center">
+        <p>Kameradan foydalanish uchun ruxsat bering</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Camera View (WebSocket orqali) ────────────────────────────────────────
+function CameraView({ cameraId, label, onRemove }) {
+  const imgRef = useRef(null);
+  const [status, setStatus] = useState('connecting');
+
+  useEffect(() => {
+    let active = true;
+    const ws = new WebSocket(`ws://localhost:8000/api/camera/stream/${cameraId}`);
+
+    ws.onopen = () => {
+      if (active) setStatus('connecting');
+    };
+
+    ws.onmessage = (event) => {
+      if (!active) return;
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.frame && imgRef.current) {
+          imgRef.current.src = `data:image/jpeg;base64,${msg.frame}`;
+          setStatus('live');
+        } else if (msg.error) {
+          setStatus('error');
+        }
+      } catch (e) {}
+    };
+
+    ws.onerror = () => {
+      if (active) setStatus('error');
+    };
+
+    ws.onclose = () => {
+      if (active) setStatus('error');
+    };
+
+    return () => {
+      active = false;
+      ws.close();
+    };
+  }, [cameraId]);
+
+  return (
+    <div className="bg-gray-900 rounded-lg overflow-hidden shadow-md">
+      <div className="flex items-center justify-between px-2 py-1.5 bg-gray-800">
+        <div className="flex items-center gap-1.5">
+          <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+            status === 'live'       ? 'bg-green-400 animate-pulse' :
+            status === 'connecting' ? 'bg-yellow-400 animate-pulse' :
+                                      'bg-red-400'
+          }`} />
+          <span className="text-white text-xs font-medium truncate max-w-[100px]">{label}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className={`text-[10px] px-1 py-0.5 rounded-full ${
+            status === 'live'       ? 'bg-green-900 text-green-300' :
+            status === 'connecting' ? 'bg-yellow-900 text-yellow-300' :
+                                      'bg-red-900 text-red-300'
+          }`}>
+            {status === 'live' ? 'JONLI' : status === 'connecting' ? '...' : 'Xato'}
+          </span>
+          {onRemove && (
+            <button onClick={onRemove}
+              className="text-gray-500 hover:text-red-400 text-sm leading-none ml-1">
+              ×
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="relative bg-black" style={{ aspectRatio: '4/3' }}>
+        <img
+          ref={imgRef}
+          alt={label}
+          className="w-full h-full object-cover"
+          style={{ display: status === 'live' ? 'block' : 'none' }}
+        />
+        {status !== 'live' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-600">
+            <span className="text-2xl mb-1">📷</span>
+            <span className="text-[10px]">
+              {status === 'connecting' ? 'Ulanmoqda...' : 'Mavjud emas'}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Camera Modal ──────────────────────────────────────────────────────────
+function CameraModal({ cameras, onClose, onAddIp, onRemove }) {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [rtspUrl, setRtspUrl] = useState('');
+  const [rtspLabel, setRtspLabel] = useState('');
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)' }}
+    >
+      <div
+        className="bg-gray-950 rounded-xl w-full shadow-2xl overflow-hidden"
+        style={{ maxWidth: '80vw', maxHeight: '85vh' }}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800">
+          <div>
+            <h2 className="text-white font-bold text-base">📹 Kameralar</h2>
+            <p className="text-gray-400 text-xs mt-0.5">{cameras.length} ta aktiv</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowAddForm(!showAddForm)}
+              className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded-lg"
+            >
+              + IP
+            </button>
+            <button
+              onClick={onClose}
+              className="text-gray-400 hover:text-white text-xl leading-none px-1"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        {showAddForm && (
+          <div className="px-4 py-2 border-b border-gray-800 bg-gray-900 flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="text-[10px] text-gray-400 mb-0.5 block">Nomi</label>
+              <input
+                value={rtspLabel}
+                onChange={e => setRtspLabel(e.target.value)}
+                placeholder="1-bino"
+                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="text-[10px] text-gray-400 mb-0.5 block">RTSP URL</label>
+              <input
+                value={rtspUrl}
+                onChange={e => setRtspUrl(e.target.value)}
+                placeholder="rtsp://..."
+                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+            <button
+              onClick={() => {
+                if (rtspUrl && rtspLabel) {
+                  onAddIp(rtspUrl, rtspLabel);
+                  setRtspUrl('');
+                  setRtspLabel('');
+                  setShowAddForm(false);
+                }
+              }}
+              className="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs"
+            >
+              Qo'shish
+            </button>
+          </div>
+        )}
+
+        <div className="p-4 overflow-y-auto" style={{ maxHeight: 'calc(85vh - 110px)' }}>
+          {cameras.length === 0 ? (
+            <div className="text-center py-10 text-gray-500">
+              <p className="text-3xl mb-2">📷</p>
+              <p className="text-xs">Kamera topilmadi</p>
+            </div>
+          ) : (
+            <div className={`grid gap-3 ${
+              cameras.length === 1 ? 'grid-cols-1 max-w-md mx-auto' :
+              cameras.length === 2 ? 'grid-cols-2' :
+              'grid-cols-2 lg:grid-cols-3'
+            }`}>
+              {cameras.map(cam => (
+                <CameraView
+                  key={cam.id}
+                  cameraId={cam.id}
+                  label={cam.label}
+                  onRemove={() => onRemove(cam.id)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Log Row (kichraytirilgan) ─────────────────────────────────────────────
+function LogRow({ log }) {
+  return (
+    <div className="flex items-center gap-2 p-2 rounded-lg hover:bg-slate-50 transition-colors">
+      <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
+        log.direction === 'entry' ? 'bg-green-100' : 'bg-red-100'
+      }`}>
+        <span className="text-sm">{log.direction === 'entry' ? '⬆️' : '⬇️'}</span>
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="font-medium text-gray-800 text-xs truncate">
+          {log.student_name || `O'quvchi #${log.student_id}`}
+        </p>
+        <p className="text-[10px] text-gray-400">{log.camera_id || 'Kamera'}</p>
+      </div>
+      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium flex-shrink-0 ${
+        log.status === 'on_time' ? 'bg-green-100 text-green-700' :
+        log.status === 'late'    ? 'bg-amber-100 text-amber-700' :
+                                   'bg-red-100 text-red-700'
+      }`}>
+        {log.status === 'on_time' ? "Vaqtida" :
+         log.status === 'late'    ? 'Kech' : 'Erta'}
+      </span>
+      <span className="text-[10px] font-mono text-gray-400 flex-shrink-0">
+        {new Date(log.timestamp).toLocaleTimeString('uz-UZ', {
+          hour: '2-digit', minute: '2-digit'
+        })}
+      </span>
+    </div>
+  );
+}
+
+// ── ASOSIY DASHBOARD (kichraytirilgan) ────────────────────────────────────
+function Dashboard() {
+  const [summary, setSummary] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const [cameras, setCameras] = useState([]);
+  const [showModal, setShowModal] = useState(false);
+  const [showLiveCamera, setShowLiveCamera] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [lastUpdate, setLastUpdate] = useState(new Date());
+
+  useEffect(() => {
+    detectCameras();
+    loadData();
+    const interval = setInterval(() => {
+      loadData();
+      setLastUpdate(new Date());
+    }, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const detectCameras = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/camera/list');
+      const data = await res.json();
+      if (data.cameras && data.cameras.length > 0) {
+        setCameras(data.cameras.map(cam => ({
+          id: cam.id, label: cam.name, type: 'webcam'
+        })));
+      } else {
+        setCameras([{ id: 'webcam_0', label: 'Webcam 0', type: 'webcam' }]);
+      }
+    } catch (err) {
+      setCameras([{ id: 'webcam_0', label: 'Webcam 0', type: 'webcam' }]);
+    }
+  };
+
+  const loadData = async () => {
+    try {
+      const [s, l] = await Promise.all([
+        attendanceAPI.getSummary(),
+        attendanceAPI.getToday(),
+      ]);
+      setSummary(s.data);
+      setLogs(l.data.slice(0, 15));
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const addIpCamera = (rtspUrl, label) => {
+    setCameras(prev => [...prev, { id: rtspUrl, label, type: 'ip' }]);
+  };
+
+  const removeCamera = (id) => {
+    setCameras(prev => prev.filter(c => c.id !== id));
+  };
+
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      <Sidebar />
+      <main className="flex-1 p-4 overflow-auto">
+
+        {/* Sarlavha qismi (kichraytirilgan) */}
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h1 className="text-xl font-bold text-gray-800">Bugungi holat</h1>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Oxirgi yangilanish: {lastUpdate.toLocaleTimeString('uz-UZ')}
+            </p>
+          </div>
+          <button
+            onClick={loadData}
+            className="flex items-center gap-1 bg-white border border-gray-200 text-gray-600 px-3 py-1.5 rounded-lg text-xs hover:bg-gray-50 shadow-sm"
+          >
+            🔄 Yangilash
+          </button>
+        </div>
+
+        {/* START LIVE SEKSIYASI - kichraytirilgan */}
+        {!showLiveCamera ? (
+          <div className="flex justify-center mb-5">
+            <button
+              onClick={() => setShowLiveCamera(true)}
+              className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 
+                         text-white w-44 h-44 rounded-full text-xl font-bold 
+                         flex flex-col items-center justify-center gap-2 
+                         shadow-lg transform hover:scale-105 transition-all duration-300 
+                         border-3 border-green-300"
+            >
+              <span className="text-5xl">▶</span>
+              <span className="text-sm">START LIVE</span>
+            </button>
+          </div>
+        ) : (
+          <div className="mb-5">
+            <LiveCameraView onClose={() => setShowLiveCamera(false)} />
+          </div>
+        )}
+
+        {/* Statistika kartochkalari - 4 ta */}
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-5">
+          <StatCard icon="👨‍🎓" title="Bugun kelgan"
+            value={summary?.total_entries}
+            bg="bg-blue-50" color="bg-blue-100 text-blue-600" />
+          <StatCard icon="✅" title="O'z vaqtida"
+            value={summary?.on_time_entries}
+            bg="bg-green-50" color="bg-green-100 text-green-600" />
+          <StatCard icon="⚠️" title="Kech kelgan"
+            value={summary?.late_entries}
+            bg="bg-amber-50" color="bg-amber-100 text-amber-600" />
+          <StatCard icon="🏫" title="Maktabda"
+            value={summary?.still_in_school}
+            bg="bg-purple-50" color="bg-purple-100 text-purple-600" />
+        </div>
+
+        {/* Kirish-Chiqish Jurnali (kichraytirilgan) */}
+        <div className="bg-white rounded-xl shadow-sm p-4 mb-5">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-gray-800">
+              📋 Kirish-Chiqish Jurnali
+            </h2>
+            <span className="text-[10px] bg-green-100 text-green-600 px-2 py-0.5 rounded-full">
+              ● Jonli
+            </span>
+          </div>
+          {loading ? (
+            <div className="text-center py-6 text-gray-400">
+              <span className="text-xl mb-1 block">⏳</span>
+              <p className="text-xs">Yuklanmoqda...</p>
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="text-center py-6 text-gray-400">
+              <p className="text-2xl mb-1">📭</p>
+              <p className="text-xs">Bugun hali yozuv yo'q</p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {logs.map(log => <LogRow key={log.id} log={log} />)}
+            </div>
+          )}
+        </div>
+
+        {/* Kameralar bo'limi (kichraytirilgan) */}
+        <div className="bg-white rounded-xl shadow-sm p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-gray-800">📹 Barcha Kameralar</h2>
+            <button
+              onClick={detectCameras}
+              className="text-[10px] text-gray-400 hover:text-blue-500"
+            >
+              🔍 Aniqlash
+            </button>
+          </div>
+
+          {cameras.length === 0 ? (
+            <div className="text-center py-4 text-gray-400">
+              <p className="text-2xl mb-1">📷</p>
+              <p className="text-xs">Kamera topilmadi</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+              {cameras.map(cam => (
+                <div key={cam.id}
+                  className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-lg">📷</span>
+                    <div>
+                      <p className="font-medium text-gray-800 text-xs">{cam.label}</p>
+                      <p className="text-[10px] text-gray-400">
+                        {cam.type === 'ip' ? 'IP' : 'USB'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowModal(true)}
+                    className="bg-green-500 hover:bg-green-600 text-white px-1.5 py-0.5 rounded-lg text-[10px]"
+                  >
+                    ▶
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={() => setShowModal(true)}
+              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1"
+            >
+              🎥 Hammasini yoqish
+            </button>
+            <button
+              onClick={() => setShowModal(true)}
+              className="flex-1 border border-gray-200 text-gray-600 hover:bg-gray-50 py-1.5 rounded-lg text-xs flex items-center justify-center gap-1"
+            >
+              + IP qo'shish
+            </button>
+          </div>
+        </div>
+
+      </main>
+
+      {/* Kamera modal oynasi */}
+      {showModal && (
+        <CameraModal
+          cameras={cameras}
+          onClose={() => setShowModal(false)}
+          onAddIp={addIpCamera}
+          onRemove={removeCamera}
+        />
+      )}
+    </div>
+  );
+}
+
+export default Dashboard;

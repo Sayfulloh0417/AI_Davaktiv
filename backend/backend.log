@@ -1,0 +1,10 @@
+INFO:     Will watch for changes in these directories: ['/home/uzb/schoolguard/backend']
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [79627] using StatReload
+INFO:     Started server process [79630]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:56528 - "OPTIONS /api/attendance/summary/today HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56540 - "OPTIONS /api/attendance/today HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56540 - "GET /api/attendance/summary/today HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56528 - "GET /api/attendance/today HTTP/1.1" 200 OK

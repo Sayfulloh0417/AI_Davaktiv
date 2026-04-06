@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.db
+*.sqlite3
+node_modules/
+frontend/build/
+AI_school/venv/
+AI_school/photos/
+*.jpg
+*.jpeg
+*.png
+*.pt
+*.onnx
