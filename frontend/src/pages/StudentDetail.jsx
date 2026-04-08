@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
+
 import { studentsAPI, attendanceAPI } from '../services/api';
 
 // ── Kunlik tarix qatori ────────────────────────────────────────────────────
@@ -137,8 +137,7 @@ function StudentDetail() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-slate-900">
-        <Sidebar />
+      <div className="min-h-screen bg-slate-900">
         <main className="flex-1 flex items-center justify-center text-slate-500">
           ⏳ Yuklanmoqda...
         </main>
@@ -157,8 +156,7 @@ function StudentDetail() {
   });
 
   return (
-    <div className="flex min-h-screen bg-slate-900">
-      <Sidebar />
+    <div className="min-h-screen bg-slate-900">
 
       <main className="flex-1 p-6 overflow-auto">
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import Sidebar from '../components/Sidebar';
+
 import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -52,9 +52,8 @@ export default function Statistics() {
   }));
 
   return (
-    <div style={{display:"flex", minHeight:"100vh"}}>
-      <Sidebar />
-      <div style={{...styles.page, flex:1}}>
+    <div>
+      <div style={styles.page}>
       {/* Header */}
       <div style={styles.header}>
         <button onClick={() => navigate(-1)} style={styles.backBtn}>

@@ -1,10 +1,17 @@
 BACKHEND AND TELEGRAM BOT RUN =    ~/schoolguard/backend/run_dev.sh 
 
-FRONTEND RUN = npm start
+FRONTEND RUN =                      npm start
 
-SUPER_ADMIN_EMAIL =    
+SUPER_ADMIN_EMAIL =                 admin@schoolguard.uz
 
-SUPER_ADMIN_PASSWORD =    changeme123
+SUPER_ADMIN_PASSWORD =              changeme123
+
+
+bot = @Ai_school_uz_bot
+
+kanal = https://t.me/+d8CwVT5UUmNkMzgy
+
+
 
 
 

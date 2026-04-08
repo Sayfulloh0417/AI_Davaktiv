@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
+
 import { studentsAPI, schoolsAPI } from '../services/api';
 import { useTranslation } from 'react-i18next';
 
@@ -384,7 +384,6 @@ function Students() {
   return (
     <div className="flex min-h-screen bg-slate-900">
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
-      <Sidebar />
 
       <main className="flex-1 p-6 overflow-auto">
 

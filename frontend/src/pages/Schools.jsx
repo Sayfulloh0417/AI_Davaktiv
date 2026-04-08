@@ -1,11 +1,10 @@
-import { useTranslation } from 'react-i18next';
+
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
+
 import { schoolsAPI } from '../services/api';
 
 function Schools() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const [schools, setSchools] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +55,6 @@ function Schools() {
 
   return (
     <div className="flex min-h-screen bg-slate-900">
-      <Sidebar />
       <div className="flex-1 p-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
