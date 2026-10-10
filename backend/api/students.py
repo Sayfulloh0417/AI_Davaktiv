@@ -4,13 +4,14 @@ from typing import List, Optional
 import os, json
 from pathlib import Path
 from core.database import get_db
+from core.config import settings
 from core.dependencies import get_current_user, require_school_admin
 from models.student import Student
 from models.user import User, UserRole
 from api.schemas import StudentCreate, StudentUpdate, StudentResponse
 
 router = APIRouter(prefix="/api/students", tags=["O'quvchilar"])
-JSON_FILE = Path("/home/uzb/schoolguard/backend/students_data.json")
+JSON_FILE = settings.students_json
 
 def sync_json(db: Session):
     students = db.query(Student).all()
@@ -36,7 +37,7 @@ def create_student(student_data: StudentCreate, db: Session = Depends(get_db), c
     # Frontend ga notification yuboramiz
     try:
         import requests
-        requests.post("http://localhost:8000/api/notify", json={
+        requests.post(f"{settings.api_base_url}/api/notify", json={
             "type": "embedding_ready",
             "message": f"✅ Yangi o'quvchi qo'shildi: {student.full_name}",
             "student_id": student.id,
@@ -71,7 +72,7 @@ def upload_photo(student_id: int, file: UploadFile = File(...), db: Session = De
     student = db.query(Student).filter(Student.id == student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="O'quvchi topilmadi")
-    upload_dir = Path("/home/uzb/schoolguard/AI_school/photos")
+    upload_dir = settings.ai_photos_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
     file_path = upload_dir / f"student_{student_id}_{file.filename}"
     with open(file_path, "wb") as f:
@@ -83,7 +84,6 @@ def upload_photo(student_id: int, file: UploadFile = File(...), db: Session = De
     # Embedding yaratamiz
     try:
         import sys
-        sys.path.insert(0, '/home/uzb/schoolguard/AI_school/venv/lib/python3.12/site-packages')
         import cv2
         import numpy as np
         from insightface.app import FaceAnalysis
@@ -128,7 +128,7 @@ def update_student(student_id: int, student_data: StudentUpdate, db: Session = D
     # Frontend ga notification yuboramiz
     try:
         import requests
-        requests.post("http://localhost:8000/api/notify", json={
+        requests.post(f"{settings.api_base_url}/api/notify", json={
             "type": "embedding_ready",
             "message": f"✅ Yangi o'quvchi qo'shildi: {student.full_name}",
             "student_id": student.id,

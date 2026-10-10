@@ -1,6 +1,6 @@
 #!/bin/bash
-cd ~/schoolguard/backend
-source ~/schoolguard/venv/bin/activate
+cd "$(dirname "$(readlink -f "$0")")"
+source "${VENV_DIR:-$HOME/schoolguard/venv}/bin/activate"
 
 echo "🚀 Development rejimida ishga tushmoqda..."
 echo "⚠️  To'xtatish: Ctrl+C"

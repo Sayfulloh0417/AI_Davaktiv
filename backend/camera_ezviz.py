@@ -1,6 +1,7 @@
 import cv2
 
-url = "rtsp://admin:MCJXVV@192.168.0.102:554/h264/ch1/main/av_stream"
+from core.config import settings
+url = settings.ezviz_rtsp_url
 cap = cv2.VideoCapture(url)
 
 print("Kamera ochilmoqda... (chiqish uchun 'q' bosing)")

@@ -6,13 +6,14 @@ Bu skript backend API dan chaqiriladi.
 Ishlatish:
   python3 generate_embedding.py <student_id> <photo_path>
 """
+import os
 import sys
 import sqlite3
 import numpy as np
 import cv2
 from pathlib import Path
 
-AI_DB = Path("/home/uzb/schoolguard/AI_school/school.db")
+AI_DB = Path(os.environ.get("AI_SCHOOL_DB", Path(__file__).resolve().parent.parent / "AI_school" / "school.db"))
 
 
 def l2(x):
@@ -69,7 +70,7 @@ def generate_embedding(student_id: int, photo_path: str, full_name: str, class_n
             "message": f"Yangi o'quvchi bazaga muvaffaqiyatli qo'shildi!"
         }).encode()
         req = urllib.request.Request(
-            "http://localhost:8000/api/notify",
+            os.environ.get("API_BASE_URL", "http://localhost:8000") + "/api/notify",
             data=msg,
             headers={"Content-Type": "application/json"},
             method="POST"

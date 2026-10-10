@@ -9,13 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv('/home/uzb/schoolguard/backend/.env')
+load_dotenv(Path(__file__).resolve().parent / ".env")
+from core.config import settings
 
 # ── Sozlamalar ─────────────────────────────────────────────────────────────
-RTSP_URL = "rtsp://admin:MCJXVV@192.168.0.102:554/h264/ch1/main/av_stream"
-RESULTS_DIR = Path("/home/uzb/Desktop/EZVIZ_camera_results")
-DB_PATH = Path("/home/uzb/schoolguard/backend/schoolguard.db")
-DB_PATH = Path("/home/uzb/schoolguard/AI_school/school.db")
+RTSP_URL = settings.ezviz_rtsp_url
+RESULTS_DIR = settings.results_dir
+DB_PATH = settings.backend_db_path
+DB_PATH = settings.ai_school_db  # DIQQAT: bu qator yuqoridagini bekor qiladi
 MATCH_THRESHOLD = 0.35
 COOLDOWN_SEC = 30
 RESULTS_DIR.mkdir(exist_ok=True)

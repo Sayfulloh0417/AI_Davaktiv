@@ -14,3 +14,12 @@ AI_school/photos/
 *.png
 *.pt
 *.onnx
+
+backend/static/
+backend/camera_results/
+trash.txt
+project_dump*.txt
+*.log
+*.bak
+*.backup
+backend/students_data.json

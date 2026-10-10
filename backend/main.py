@@ -10,12 +10,12 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title=settings.app_name, version=settings.app_version, docs_url="/docs")
 
-app.mount("/static", StaticFiles(directory="/home/uzb/schoolguard/backend/static"), name="static")
-app.mount("/ai-photos", StaticFiles(directory="/home/uzb/schoolguard/AI_school/photos"), name="ai-photos")
+app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
+app.mount("/ai-photos", StaticFiles(directory=str(settings.ai_photos_dir)), name="ai-photos")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origin_list,
     allow_methods=["*"],
     allow_headers=["*"],
 )

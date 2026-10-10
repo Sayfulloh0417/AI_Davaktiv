@@ -42,16 +42,17 @@ from datetime import datetime
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from dotenv import load_dotenv
 
-load_dotenv('/home/uzb/schoolguard/backend/.env')
+from core.config import settings
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/camera", tags=["Kamera"])
 
 # ── Sozlamalar ────────────────────────────────────────────────────────────────
-EZVIZ_RTSP      = "rtsp://admin:MCJXVV@10.166.72.93:554/h264/ch1/main/av_stream"
-DB_PATH         = Path("/home/uzb/schoolguard/backend/schoolguard.db")
-MATCH_THRESHOLD = 0.45
-COOLDOWN_SEC    = 30
+EZVIZ_RTSP      = settings.ezviz_rtsp_url
+DB_PATH         = settings.backend_db_path
+MATCH_THRESHOLD = settings.match_threshold
+COOLDOWN_SEC    = settings.cooldown_sec
 
 # ── Global o'zgaruvchilar ─────────────────────────────────────────────────────
 _webcam_frame      = None

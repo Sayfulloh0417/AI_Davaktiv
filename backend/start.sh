@@ -1,6 +1,6 @@
 #!/bin/bash
-cd ~/schoolguard/backend
-source ~/schoolguard/venv/bin/activate
+cd "$(dirname "$(readlink -f "$0")")"
+source "${VENV_DIR:-$HOME/schoolguard/venv}/bin/activate"
 
 echo "🚀 SchoolGuard ishga tushmoqda..."
 
@@ -18,7 +18,7 @@ echo "✅ Telegram Bot ishga tushdi (PID: $BOT_PID)"
 
 echo ""
 echo "📊 Loglarni ko'rish:"
-echo "   Backend: tail -f ~/schoolguard/backend/backend.log"
-echo "   Bot:     tail -f ~/schoolguard/backend/bot.log"
+echo "   Backend: tail -f ./backend.log"
+echo "   Bot:     tail -f ./bot.log"
 echo ""
-echo "🛑 To'xtatish: ~/schoolguard/backend/stop.sh"
+echo "🛑 To'xtatish: ./stop.sh"
