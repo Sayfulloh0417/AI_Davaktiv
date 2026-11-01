@@ -1,3 +1,11 @@
+# GPU: pip orqali o'rnatilgan CUDA/cuDNN kutubxonalarini insightface'dan OLDIN yuklaymiz
+try:
+    import onnxruntime as _ort
+    _ort.preload_dlls()
+    print("ONNX providerlar:", _ort.get_available_providers(), flush=True)
+except Exception as _e:
+    print("preload_dlls xatosi:", _e, flush=True)
+
 from fastapi import FastAPI, WebSocket
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,32 +67,25 @@ async def notify(request: dict):
     return {"ok": True}
 
 from api.auth import router as auth_router
-from api.schools import router as schools_router
-from api.students import router as students_router
-from api.attendance import router as attendance_router
 from api.camera import router as camera_router
-from api.school_detail import router as school_detail_router
+from api.employees import router as employees_router
+from api.attendance import router as attendance_router
+from api.agent import router as agent_router
 
 app.include_router(auth_router)
-app.include_router(schools_router)
-app.include_router(students_router)
-app.include_router(attendance_router)
 app.include_router(camera_router)
-app.include_router(school_detail_router)
-
-def run_bot_process():
-    from bot.telegram_bot import run_bot
-    run_bot()
+app.include_router(employees_router)
+app.include_router(attendance_router)
+app.include_router(agent_router)
 
 @app.on_event("startup")
-async def startup():
-    import os
-    if os.environ.get("RUN_MAIN") != "true":
+async def start_cams():
+    import os, asyncio
+    if os.getenv("AUTO_START_CAMERAS", "1") != "1":
         return
-    from multiprocessing import Process
-    bot_process = Process(target=run_bot_process, daemon=True)
-    bot_process.start()
-    print("✅ Telegram bot ishga tushdi...")
+    from api import camera
+    camera._main_loop = asyncio.get_event_loop()
+    asyncio.get_event_loop().run_in_executor(None, camera.start_cameras)
 
 @app.get("/")
 def root():

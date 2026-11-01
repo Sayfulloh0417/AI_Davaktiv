@@ -329,9 +329,9 @@ class FaceRecognitionEngine:
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
             cur.execute("""
-                SELECT s.id, s.full_name, s.class_name, fe.embedding_data
+                SELECT s.id, s.full_name, s.position, fe.embedding
                 FROM face_embeddings fe
-                JOIN students s ON s.id = fe.student_id
+                JOIN employees s ON s.id = fe.employee_id
                 WHERE s.is_active = 1
                 ORDER BY s.id
             """)
@@ -408,11 +408,11 @@ class FaceRecognitionEngine:
         conn = sqlite3.connect(db_path)
         try:
             # Eski embeddingni o'chirib yangisini saqlaymiz
-            conn.execute("DELETE FROM face_embeddings WHERE student_id = ?", (student_id,))
+            conn.execute("DELETE FROM face_embeddings WHERE employee_id = ?", (student_id,))
             conn.execute(
-                """INSERT INTO face_embeddings(student_id, embedding_data, model_version)
-                   VALUES (?, ?, ?)""",
-                (student_id, blob, 'buffalo_l_arcface')
+                """INSERT INTO face_embeddings(employee_id, embedding, quality_score, created_at)
+                   VALUES (?, ?, ?, datetime('now'))""",
+                (student_id, blob, float(best.det_score))
             )
             conn.commit()
             logger.info(f"O'quvchi #{student_id} embedding saqlandi.")
@@ -481,7 +481,7 @@ class FaceRecognitionEngine:
             os.path.join(os.path.dirname(__file__), '..', 'schoolguard.db')
         )
         conn = sqlite3.connect(db_path)
-        conn.execute("DELETE FROM face_embeddings WHERE student_id = ?", (student_id,))
+        conn.execute("DELETE FROM face_embeddings WHERE employee_id = ?", (student_id,))
         conn.commit()
         conn.close()
         self.reload_prototypes()

@@ -1,5 +1,5 @@
 #!/bin/bash
-echo "🛑 SchoolGuard to'xtatilmoqda..."
+echo "🛑 DavAktiv to'xtatilmoqda..."
 
 pkill -9 -f "uvicorn main:app"
 pkill -9 -f "run_telegram_bot"

@@ -3,7 +3,7 @@
 import axios from 'axios';
 
 // Serverimizning manzili — backend port 8000 da ishlaydi
-const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const BASE_URL = 'http://localhost:8000';
 
 // axios instance — bu "sozlangan tarjimon"
 // Har safar yangi so'rov yaratish o'rniga, bir marta sozlab qo'yamiz

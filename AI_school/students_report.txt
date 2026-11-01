@@ -1,8 +1,0 @@
-STUDENTS REPORT (auto-generated)
-------------------------------------------------------------
-Total students: 4
-
-ID: 1 | Name: Qalandarov Sayfulloh | Class: 11-B | Code: S001 | Photo: photos/Sayfulloh.jpg | Created: 2026-02-25 09:01:19
-ID: 2 | Name: Barotov Jalolbek | Class: 11-B | Code: S002 | Photo: photos/jalolbek.jpg | Created: 2026-02-25 09:02:12
-ID: 3 | Name: Ali Bahli | Class: 2-A | Code: 12 | Photo: - | Created: 2026-03-08 17:45:37
-ID: 4 | Name: Bahronov Bahrom | Class: 8-B | Code: qw12 | Photo: /home/uzb/schoolguard/AI_school/photos/Bahrom.jpg | Created: 2026-03-09 07:32:47

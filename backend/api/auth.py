@@ -28,8 +28,7 @@ class CreateAdminRequest(BaseModel):
     full_name: str
     email: str
     password: str
-    school_id: int
-    role: str = "school_admin"  # school_admin yoki director
+    role: str = "admin"  # admin yoki operator
 
 
 # ── Endpointlar ────────────────────────────────────────────────────────────
@@ -77,7 +76,6 @@ def setup_super_admin(db: Session = Depends(get_db)):
         email=settings.super_admin_email,
         hashed_password=hash_password(settings.super_admin_password),
         role=UserRole.SUPER_ADMIN,
-        school_id=None
     )
     db.add(super_admin)
     db.commit()
@@ -112,7 +110,7 @@ def create_admin(
         )
 
     # Faqat ruxsat etilgan rollar qabul qilinadi
-    allowed_roles = ["school_admin", "director"]
+    allowed_roles = ["admin", "operator"]
     if request.role not in allowed_roles:
         raise HTTPException(
             status_code=400,
@@ -124,7 +122,6 @@ def create_admin(
         email=request.email,
         hashed_password=hash_password(request.password),
         role=UserRole(request.role),
-        school_id=request.school_id,
         is_active=True
     )
     db.add(new_admin)
@@ -134,6 +131,5 @@ def create_admin(
     return {
         "message": f"Admin muvaffaqiyatli yaratildi: {request.email}",
         "id": new_admin.id,
-        "role": str(new_admin.role),
-        "school_id": new_admin.school_id
+        "role": str(new_admin.role)
     }

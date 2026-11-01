@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-
+import Sidebar from '../components/Sidebar';
 import { attendanceAPI } from '../services/api';
 import axios from 'axios';
 
@@ -102,60 +102,30 @@ function CameraPane({ wsUrl, title, label, cameraReady }) {
         />
 
         {/* Yuz to'rtburchaklari */}
-        {status === 'live' && faces.map((f, i) => {
-          const color   = f.is_known ? '#22c55e' : '#ef4444';
-          const colorBg = f.is_known ? 'rgba(34,197,94,0.13)' : 'rgba(239,68,68,0.13)';
-          const L = 10, T = 2;
-          return (
-            <div key={i} style={{
-              position:'absolute',
-              left:   `${(f.x1/frameSz.fw)*100}%`,
-              top:    `${(f.y1/frameSz.fh)*100}%`,
-              width:  `${((f.x2-f.x1)/frameSz.fw)*100}%`,
-              height: `${((f.y2-f.y1)/frameSz.fh)*100}%`,
-              pointerEvents:'none',
+        {status === 'live' && faces.map((f, i) => (
+          <div
+            key={i}
+            style={{
+              position: 'absolute',
+              left:   `${(f.x1 / frameSz.fw) * 100}%`,
+              top:    `${(f.y1 / frameSz.fh) * 100}%`,
+              width:  `${((f.x2 - f.x1) / frameSz.fw) * 100}%`,
+              height: `${((f.y2 - f.y1) / frameSz.fh) * 100}%`,
+              border: `2px solid ${f.is_known ? '#22c55e' : '#ef4444'}`,
+              borderRadius: '4px',
+              pointerEvents: 'none',
+            }}
+          >
+            <span style={{
+              position: 'absolute', top: '-22px', left: '0',
+              background: f.is_known ? '#22c55e' : '#ef4444',
+              color: '#fff', fontSize: '11px', padding: '1px 6px',
+              borderRadius: '4px', whiteSpace: 'nowrap',
             }}>
-              <div style={{ position:'absolute', inset:0, background:colorBg, border:`${T}px solid ${color}`, borderRadius:'3px' }} />
-              <div style={{ position:'absolute', top:0, left:0, width:L, height:T, background:color }} />
-              <div style={{ position:'absolute', top:0, left:0, width:T, height:L, background:color }} />
-              <div style={{ position:'absolute', top:0, right:0, width:L, height:T, background:color }} />
-              <div style={{ position:'absolute', top:0, right:0, width:T, height:L, background:color }} />
-              <div style={{ position:'absolute', bottom:0, left:0, width:L, height:T, background:color }} />
-              <div style={{ position:'absolute', bottom:0, left:0, width:T, height:L, background:color }} />
-              <div style={{ position:'absolute', bottom:0, right:0, width:L, height:T, background:color }} />
-              <div style={{ position:'absolute', bottom:0, right:0, width:T, height:L, background:color }} />
-              <div style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)', width:10, height:10 }}>
-                <div style={{ position:'absolute', top:'50%', left:0, right:0, height:1, background:color, opacity:0.8, transform:'translateY(-50%)' }} />
-                <div style={{ position:'absolute', left:'50%', top:0, bottom:0, width:1, background:color, opacity:0.8, transform:'translateX(-50%)' }} />
-              </div>
-              <div style={{ position:'absolute', top:4, left:'50%', transform:'translateX(-50%)', width:8, height:8 }}>
-                <div style={{ position:'absolute', top:'50%', left:0, right:0, height:1, background:color, opacity:0.7, transform:'translateY(-50%)' }} />
-                <div style={{ position:'absolute', left:'50%', top:0, bottom:0, width:1, background:color, opacity:0.7, transform:'translateX(-50%)' }} />
-              </div>
-              <div style={{ position:'absolute', bottom:4, left:'50%', transform:'translateX(-50%)', width:8, height:8 }}>
-                <div style={{ position:'absolute', top:'50%', left:0, right:0, height:1, background:color, opacity:0.7, transform:'translateY(-50%)' }} />
-                <div style={{ position:'absolute', left:'50%', top:0, bottom:0, width:1, background:color, opacity:0.7, transform:'translateX(-50%)' }} />
-              </div>
-              <div style={{ position:'absolute', left:4, top:'50%', transform:'translateY(-50%)', width:8, height:8 }}>
-                <div style={{ position:'absolute', top:'50%', left:0, right:0, height:1, background:color, opacity:0.7, transform:'translateY(-50%)' }} />
-                <div style={{ position:'absolute', left:'50%', top:0, bottom:0, width:1, background:color, opacity:0.7, transform:'translateX(-50%)' }} />
-              </div>
-              <div style={{ position:'absolute', right:4, top:'50%', transform:'translateY(-50%)', width:8, height:8 }}>
-                <div style={{ position:'absolute', top:'50%', left:0, right:0, height:1, background:color, opacity:0.7, transform:'translateY(-50%)' }} />
-                <div style={{ position:'absolute', left:'50%', top:0, bottom:0, width:1, background:color, opacity:0.7, transform:'translateX(-50%)' }} />
-              </div>
-              <span style={{
-                position:'absolute', top:'-24px', left:'-2px',
-                background:color, color:'#fff',
-                fontSize:'11px', fontWeight:600,
-                padding:'2px 8px', borderRadius:'4px 4px 4px 0',
-                whiteSpace:'nowrap',
-              }}>
-                {f.label}{f.is_known ? ` ${(f.confidence*100).toFixed(0)}%` : ''}
-              </span>
-            </div>
-          );
-        })}
+              {f.label} {f.is_known ? `(${(f.confidence * 100).toFixed(0)}%)` : ''}
+            </span>
+          </div>
+        ))}
 
         {/* Kutish / xato holati */}
         {status !== 'live' && (
@@ -533,6 +503,7 @@ function Dashboard() {
 
   return (
     <div className="flex min-h-screen bg-slate-900">
+      <Sidebar />
       <main className="flex-1 p-4 overflow-auto">
 
         <div className="flex items-center justify-between mb-4">

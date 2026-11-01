@@ -3,11 +3,11 @@ from typing import List
 from pydantic_settings import BaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent   # .../backend
-ROOT_DIR = BASE_DIR.parent                          # .../AI_SchoolGuard
+ROOT_DIR = BASE_DIR.parent                          # .../AI_DavAktiv
 
 
 class Settings(BaseSettings):
-    app_name: str = "SchoolGuard"
+    app_name: str = "DavAktiv"
     app_version: str = "1.0.0"
     debug: bool = False
 
@@ -18,9 +18,12 @@ class Settings(BaseSettings):
     super_admin_password: str
     telegram_bot_token: str
     telegram_channel_id: str = ""
+    gemini_api_key: str = ""
 
     # Kamera
     ezviz_rtsp_url: str = ""
+    camera_in_rtsp: str = ""
+    camera_out_rtsp: str = ""
     match_threshold: float = 0.45
     cooldown_sec: int = 30
 
@@ -30,11 +33,12 @@ class Settings(BaseSettings):
 
     # Yo'llar: .env da berilmasa, loyiha papkasiga nisbatan olinadi
     static_dir: Path = BASE_DIR / "static"
-    ai_photos_dir: Path = ROOT_DIR / "AI_school" / "photos"
-    ai_school_db: Path = ROOT_DIR / "AI_school" / "school.db"
-    backend_db_path: Path = BASE_DIR / "schoolguard.db"
+    ai_photos_dir: Path = ROOT_DIR / "AI_Davaktiv" / "photos"
+    ai_davaktiv_db: Path = ROOT_DIR / "AI_Davaktiv" / "davaktiv.db"
+    backend_db_path: Path = BASE_DIR / "davaktiv.db"
     students_json: Path = BASE_DIR / "students_data.json"
     results_dir: Path = BASE_DIR / "camera_results"
+    yunet_path: Path = ROOT_DIR / "AI_Davaktiv" / "ai_models" / "face_detection_yunet_2023mar.onnx"
 
     model_config = {
         "env_file": str(BASE_DIR / ".env"),

@@ -1,8 +1,8 @@
 #!/bin/bash
 cd "$(dirname "$(readlink -f "$0")")"
-source "${VENV_DIR:-$HOME/schoolguard/venv}/bin/activate"
+source "${VENV_DIR:-$HOME/davaktiv/venv}/bin/activate"
 
-echo "🚀 SchoolGuard ishga tushmoqda..."
+echo "🚀 DavAktiv ishga tushmoqda..."
 
 # Backend
 nohup uvicorn main:app --host 0.0.0.0 --port 8000 --reload > backend.log 2>&1 &
