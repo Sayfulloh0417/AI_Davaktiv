@@ -1,4 +1,3 @@
-import AgentWidget from "./AgentWidget";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "./ui";
@@ -79,7 +78,6 @@ export default function Layout() {
         </header>
         <div className="page"><Outlet /></div>
       </main>
-      <AgentWidget />
     </div>
   );
 }
