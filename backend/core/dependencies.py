@@ -49,12 +49,3 @@ def require_super_admin(current_user: User = Depends(get_current_user)) -> User:
             detail="Bu amalni faqat super-admin bajarishi mumkin."
         )
     return current_user
-
-def require_school_admin(current_user: User = Depends(get_current_user)) -> User:
-    """Maktab admini yoki super-admin o'ta oladigan endpointlar uchun."""
-    if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.SCHOOL_ADMIN]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bu amalni bajarish uchun ruxsat yo'q."
-        )
-    return current_user

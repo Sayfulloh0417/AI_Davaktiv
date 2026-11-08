@@ -133,23 +133,35 @@ def report(date_from: Optional[date] = None, date_to: Optional[date] = None,
 
 
 @router.delete("/clear")
-def clear_logs(db: Session = Depends(get_db), user=Depends(get_current_user), lang: str = Depends(get_lang)):
-    """Barcha davomat loglarini va ularning rasmlarini o'chiradi."""
+def clear_logs(kind: str = "all", db: Session = Depends(get_db), user=Depends(get_current_user),
+               lang: str = Depends(get_lang)):
+    """Davomat loglarini va ularning rasmlarini o'chiradi. kind: all | known | unknown"""
     from fastapi import HTTPException
     from pathlib import Path
     from core.config import settings
     role = getattr(user.role, "value", user.role)
     if role not in ("admin", "super_admin"):
         raise HTTPException(403, tr("admin_only", lang))
-    count = db.query(AttendanceLog).delete()
-    db.commit()
+    if kind not in ("all", "known", "unknown"):
+        raise HTTPException(400, "kind: all | known | unknown")
+
+    q = db.query(AttendanceLog)
+    if kind == "known":
+        q = q.filter(AttendanceLog.employee_id.isnot(None))
+    elif kind == "unknown":
+        q = q.filter(AttendanceLog.employee_id.is_(None))
+    logs = q.all()
+
+    static = Path(str(settings.static_dir))
     removed = 0
-    snap_dir = Path(str(settings.static_dir)) / "snapshots"
-    if snap_dir.exists():
-        for f in snap_dir.glob("*.jpg"):
-            try:
-                f.unlink()
-                removed += 1
-            except Exception:
-                pass
+    for l in logs:
+        for path in (l.snapshot_path, l.frame_path):
+            if path and path.startswith("/static/"):
+                f = static / path[len("/static/"):]
+                if f.exists():
+                    f.unlink()
+                    removed += 1
+
+    count = q.delete(synchronize_session=False)
+    db.commit()
     return {"ok": True, "deleted_logs": count, "deleted_files": removed}

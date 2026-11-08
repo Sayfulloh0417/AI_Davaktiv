@@ -91,7 +91,7 @@ def create_admin(
     current_user: User = Depends(get_current_user)  # Token tekshiruvi
 ):
     """
-    Yangi maktab admini yoki direktori yaratadi.
+    Yangi admin yoki operator yaratadi.
     Faqat super_admin bu endpointni ishlatishi mumkin.
     """
     # Rol tekshiruvi — super_admin emas bo'lsa, 403 qaytaramiz

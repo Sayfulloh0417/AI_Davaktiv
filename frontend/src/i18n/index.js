@@ -3,7 +3,8 @@ import { dict as base } from "./dict";
 import { extra } from "./dict_ui";
 import { more } from "./dict_more";
 import { more2 } from "./dict_more2";
-const dict = Object.fromEntries(Object.keys(base).map((l) => [l, { ...base[l], ...(extra[l] || {}), ...(more[l] || {}), ...(more2[l] || {}) }]));
+import { dash } from "./dict_dash";
+const dict = Object.fromEntries(Object.keys(base).map((l) => [l, { ...base[l], ...(extra[l] || {}), ...(more[l] || {}), ...(more2[l] || {}), ...(dash[l] || {}) }]));
 
 export const LANGS = { uz: "O'zbekcha", ru: "Русский", en: "English" };
 export const LOCALES = { uz: "uz-UZ", ru: "ru-RU", en: "en-GB" };

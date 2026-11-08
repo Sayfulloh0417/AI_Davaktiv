@@ -36,7 +36,6 @@ class Settings(BaseSettings):
     ai_photos_dir: Path = ROOT_DIR / "AI_Davaktiv" / "photos"
     ai_davaktiv_db: Path = ROOT_DIR / "AI_Davaktiv" / "davaktiv.db"
     backend_db_path: Path = BASE_DIR / "davaktiv.db"
-    students_json: Path = BASE_DIR / "students_data.json"
     results_dir: Path = BASE_DIR / "camera_results"
     yunet_path: Path = ROOT_DIR / "AI_Davaktiv" / "ai_models" / "face_detection_yunet_2023mar.onnx"
 

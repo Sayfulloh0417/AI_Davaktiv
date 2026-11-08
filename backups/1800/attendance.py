@@ -1,0 +1,155 @@
+from core.i18n import get_lang, tr
+import json
+from datetime import datetime, date, time, timedelta
+from typing import Optional
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from core.database import get_db
+from core.dependencies import get_current_user
+from models.employee import Employee
+from models.attendance import AttendanceLog, DirectionType, AttendanceStatus
+
+router = APIRouter(prefix="/api/attendance", tags=["attendance"])
+
+
+def _range(d: date):
+    start = datetime.combine(d, time.min)
+    return start, start + timedelta(days=1)
+
+
+def _row(l: AttendanceLog):
+    return {
+        "id": l.id,
+        "employee_id": l.employee_id,
+        "is_known": bool(l.is_known),
+        "full_name": l.employee.full_name if l.employee else "Noma'lum shaxs",
+        "position": l.employee.position if l.employee else None,
+        "direction": l.direction.value,
+        "status": l.status.value if l.status else None,
+        "confidence": l.confidence,
+        "camera_id": l.camera_id,
+        "snapshot_path": l.snapshot_path,
+        "frame_path": l.frame_path,
+        "bbox": json.loads(l.bbox) if l.bbox else None,
+        "timestamp": l.timestamp.isoformat() if l.timestamp else None,
+    }
+
+
+@router.get("")
+def list_logs(date_from: Optional[date] = None, date_to: Optional[date] = None,
+              employee_id: Optional[int] = None, limit: int = 200,
+              db: Session = Depends(get_db), user=Depends(get_current_user)):
+    q = db.query(AttendanceLog)
+    if date_from:
+        q = q.filter(AttendanceLog.timestamp >= _range(date_from)[0])
+    if date_to:
+        q = q.filter(AttendanceLog.timestamp < _range(date_to)[1])
+    if employee_id:
+        q = q.filter(AttendanceLog.employee_id == employee_id)
+    return [_row(l) for l in q.order_by(AttendanceLog.timestamp.desc()).limit(limit).all()]
+
+
+@router.get("/today")
+def today(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    start, end = _range(date.today())
+    logs = (db.query(AttendanceLog)
+            .filter(AttendanceLog.timestamp >= start, AttendanceLog.timestamp < end)
+            .order_by(AttendanceLog.timestamp).all())
+    by_emp, unknown = {}, []
+    for l in logs:
+        if l.employee_id is None:
+            unknown.append(_row(l))
+        else:
+            by_emp.setdefault(l.employee_id, []).append(l)
+
+    result, counts = [], {"present": 0, "late": 0, "absent": 0}
+    for emp in db.query(Employee).filter(Employee.is_active == True).order_by(Employee.full_name).all():
+        items = by_emp.get(emp.id, [])
+        ins = [x for x in items if x.direction == DirectionType.IN]
+        outs = [x for x in items if x.direction == DirectionType.OUT]
+        first_in = ins[0] if ins else None
+        last_out = outs[-1] if outs else None
+        if not first_in:
+            state = "absent"
+        elif first_in.status == AttendanceStatus.LATE:
+            state = "late"
+        else:
+            state = "present"
+        counts[state] += 1
+        result.append({
+            "employee_id": emp.id,
+            "full_name": emp.full_name,
+            "position": emp.position,
+            "state": state,
+            "arrived_at": first_in.timestamp.isoformat() if first_in else None,
+            "left_at": last_out.timestamp.isoformat() if last_out else None,
+            "expected_arrival_time": emp.expected_arrival_time,
+            "log": _row(first_in) if first_in else None,
+            "out_log": _row(last_out) if last_out else None,
+        })
+    unknown.reverse()
+    return {"date": date.today().isoformat(), "total": len(result), **counts,
+            "unknown_count": len(unknown), "unknown": unknown, "employees": result}
+
+
+@router.get("/late")
+def late(date_from: Optional[date] = None, date_to: Optional[date] = None,
+         db: Session = Depends(get_db), user=Depends(get_current_user)):
+    d1 = date_from or date.today()
+    d2 = date_to or date.today()
+    q = (db.query(AttendanceLog)
+         .filter(AttendanceLog.status == AttendanceStatus.LATE,
+                 AttendanceLog.timestamp >= _range(d1)[0],
+                 AttendanceLog.timestamp < _range(d2)[1])
+         .order_by(AttendanceLog.timestamp.desc()))
+    return [_row(l) for l in q.all()]
+
+
+@router.get("/report")
+def report(date_from: Optional[date] = None, date_to: Optional[date] = None,
+           db: Session = Depends(get_db), user=Depends(get_current_user)):
+    d2 = date_to or date.today()
+    d1 = date_from or (d2 - timedelta(days=29))
+    logs = (db.query(AttendanceLog)
+            .filter(AttendanceLog.direction == DirectionType.IN,
+                    AttendanceLog.employee_id.isnot(None),
+                    AttendanceLog.timestamp >= _range(d1)[0],
+                    AttendanceLog.timestamp < _range(d2)[1]).all())
+    days, lates = {}, {}
+    for l in logs:
+        d = l.timestamp.date()
+        days.setdefault(l.employee_id, set()).add(d)
+        if l.status == AttendanceStatus.LATE:
+            lates.setdefault(l.employee_id, set()).add(d)
+    total_days = (d2 - d1).days + 1
+    out = []
+    for emp in db.query(Employee).filter(Employee.is_active == True).order_by(Employee.full_name).all():
+        out.append({
+            "employee_id": emp.id, "full_name": emp.full_name, "position": emp.position,
+            "days_present": len(days.get(emp.id, ())), "days_late": len(lates.get(emp.id, ())),
+            "days_total": total_days,
+        })
+    return {"date_from": d1.isoformat(), "date_to": d2.isoformat(), "employees": out}
+
+
+@router.delete("/clear")
+def clear_logs(db: Session = Depends(get_db), user=Depends(get_current_user), lang: str = Depends(get_lang)):
+    """Barcha davomat loglarini va ularning rasmlarini o'chiradi."""
+    from fastapi import HTTPException
+    from pathlib import Path
+    from core.config import settings
+    role = getattr(user.role, "value", user.role)
+    if role not in ("admin", "super_admin"):
+        raise HTTPException(403, tr("admin_only", lang))
+    count = db.query(AttendanceLog).delete()
+    db.commit()
+    removed = 0
+    snap_dir = Path(str(settings.static_dir)) / "snapshots"
+    if snap_dir.exists():
+        for f in snap_dir.glob("*.jpg"):
+            try:
+                f.unlink()
+                removed += 1
+            except Exception:
+                pass
+    return {"ok": True, "deleted_logs": count, "deleted_files": removed}

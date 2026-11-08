@@ -1,153 +1,125 @@
-import cv2
+# camera.py — DavAktiv_AI: kirish/chiqish kameralari, yuz tanish va davomat yozish
 import asyncio
 import base64
+import io
+import json
 import logging
-import time
+import os
 import sqlite3
 import threading
-import numpy as np
-import os
-
-def create_album(face_image, db_image):
-    import base64
-    from datetime import datetime
-    
-    album = {
-        "id": datetime.now().strftime("%Y%m%d%H%M%S"),
-        "timestamp": datetime.now().isoformat(),
-        "images": []
-    }
-    
-    if face_image and os.path.exists(face_image):
-        with open(face_image, "rb") as f:
-            face_base64 = base64.b64encode(f.read()).decode()
-        album["images"].append({
-            "type": "face",
-            "data": face_base64
-        })
-    
-    if db_image and os.path.exists(db_image):
-        with open(db_image, "rb") as f:
-            db_base64 = base64.b64encode(f.read()).decode()
-        album["images"].append({
-            "type": "database",
-            "data": db_base64
-        })
-    
-    return album
-
-import requests
-from pathlib import Path
+import time
 from datetime import datetime
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pathlib import Path
+
+import cv2
+import numpy as np
+import requests
 from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from core.config import settings
+from core.dependencies import get_current_user
+from core.i18n import tr, bot_lang, get_lang
+from api.face_recognition import onnx_providers
+
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from core.i18n import tr, bot_lang, get_lang
-from fastapi import Depends as _Depends
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/camera", tags=["Kamera"])
 
 # ── Sozlamalar ────────────────────────────────────────────────────────────────
-EZVIZ_RTSP      = settings.camera_in_rtsp    # KELDI kamera
+CAM_IN_SOURCE = settings.camera_in_rtsp                   # KELDI kamera
 if os.getenv("CAMERA_IN_SOURCE", "").lower() == "webcam":
-    EZVIZ_RTSP = int(os.getenv("WEBCAM_INDEX", "0"))   # test: kompyuter webcami
-CAMERA_OUT_RTSP = settings.camera_out_rtsp   # KETDI kamera
-DB_PATH         = settings.backend_db_path
-MATCH_THRESHOLD = settings.match_threshold
-COOLDOWN_SEC    = 180   # bir xodim logi 3 daqiqa takrorlanmaydi
-LOG_COOLDOWN_SEC = 180
+    CAM_IN_SOURCE = int(os.getenv("WEBCAM_INDEX", "0"))   # test: kompyuter webcami
+CAM_OUT_SOURCE = settings.camera_out_rtsp                  # KETDI kamera
 
-# ── Global o'zgaruvchilar ─────────────────────────────────────────────────────
-_webcam_frame      = None
-_webcam_lock       = threading.Lock()
-_webcam_faces      = []
-_webcam_faces_lock = threading.Lock()
+DB_PATH          = settings.backend_db_path
+MATCH_THRESHOLD  = settings.match_threshold
+ORG_NAME         = settings.app_name
+COOLDOWN_SEC     = 180   # bir xodim bitta kamerada 3 daqiqada bir marta qayd etiladi
+LOG_COOLDOWN_SEC = 180   # bazada ham shu yo'nalishda 3 daqiqa takrorlanmaydi
 
-_ezviz_frame       = None
-_ezviz_lock        = threading.Lock()
-_ezviz_faces       = []          # ← YANGI: ezviz recognition natijalari
-_ezviz_faces_lock  = threading.Lock()
 
-_is_running  = False
-_protos      = None
-_meta        = []
+# ── Kamera holati ─────────────────────────────────────────────────────────────
+class _Camera:
+    def __init__(self, cam_id, label, direction, source):
+        self.id = cam_id
+        self.label = label
+        self.direction = direction        # "entry" yoki "exit"
+        self.source = source
+        self.frame = None
+        self.lock = threading.Lock()
+        self.faces = []
+        self.faces_lock = threading.Lock()
+
+
+CAMS = {
+    "cam_in":  _Camera("cam_in",  "cam_in (keldi)",  "entry", CAM_IN_SOURCE),
+    "cam_out": _Camera("cam_out", "cam_out (ketdi)", "exit",  CAM_OUT_SOURCE),
+}
+
+_is_running = False
 _last_logged = {}
+_main_loop: asyncio.AbstractEventLoop = None   # FastAPI event loop (main.py o'rnatadi)
 
-# FastAPI main loop — /api/notify uchun
-_main_loop: asyncio.AbstractEventLoop = None
+# ── Xodimlar embedding indeksi: (protos [N,512], meta [(id, ism, lavozim)]) ──
+_index = (None, [])
 
-# ── Unknown tracking (embedding cache) ───────────────────────────────────────
-_unknown_cache      = {"cam_out": [], "cam_in": []}
-_unknown_cache_lock = threading.Lock()
-UNKNOWN_SIM_THRESH  = 0.25
-UNKNOWN_CACHE_TTL   = 180
 
-def _is_new_unknown(emb: np.ndarray, camera_id: str) -> bool:
-    now = time.time()
-    with _unknown_cache_lock:
-        cache = _unknown_cache[camera_id]
-        _unknown_cache[camera_id] = [
-            c for c in cache if now - c["first_seen"] < UNKNOWN_CACHE_TTL
-        ]
-        cache = _unknown_cache[camera_id]
-        for c in cache:
-            sim = float(np.dot(c["emb"], emb))
-            if sim >= UNKNOWN_SIM_THRESH:
-                return False
-        _unknown_cache[camera_id].append({"emb": emb, "first_seen": now})
-        return True
-
-# ── Embedding yuklash ─────────────────────────────────────────────────────────
 def _l2(x):
-    x = x.astype(np.float32)
+    x = np.asarray(x, dtype=np.float32)
     return x / (np.linalg.norm(x) + 1e-9)
 
-def _load_embeddings():
-    global _protos, _meta
+
+def reload_embeddings() -> int:
+    """davaktiv.db dan barcha faol xodimlar embeddingini xotiraga yuklaydi."""
+    global _index
     conn = sqlite3.connect(str(DB_PATH))
-    cur  = conn.cursor()
-    cur.execute("""
-        SELECT s.id, s.full_name, s.position, e.embedding
-        FROM face_embeddings e
-        JOIN employees s ON s.id = e.employee_id
-        WHERE s.is_active = 1
-    """)
-    rows = cur.fetchall()
-    conn.close()
+    try:
+        rows = conn.execute("""
+            SELECT e.id, e.full_name, e.position, f.embedding
+            FROM face_embeddings f
+            JOIN employees e ON e.id = f.employee_id
+            WHERE e.is_active = 1
+        """).fetchall()
+    finally:
+        conn.close()
+
     if not rows:
-        logger.warning("Embedding yo'q!")
-        return False
-    by_sid, info = {}, {}
-    for sid, name, cls, blob in rows:
-        vec = np.frombuffer(blob, dtype=np.float32)
-        vec = _l2(vec)
-        by_sid.setdefault(sid, []).append(vec)
-        info[sid] = (name, cls)
+        _index = (None, [])
+        print("⚠️ Embedding yo'q! Xodim rasmini yuklang.", flush=True)
+        return 0
+
+    by_emp, info = {}, {}
+    for emp_id, name, position, blob in rows:
+        by_emp.setdefault(emp_id, []).append(_l2(np.frombuffer(blob, dtype=np.float32)))
+        info[emp_id] = (name, position or "")
+
     protos, meta = [], []
-    for sid in sorted(by_sid.keys()):
-        arr   = np.stack(by_sid[sid])
-        proto = _l2(arr.mean(axis=0))
-        protos.append(proto)
-        meta.append((sid, info[sid][0], info[sid][1]))
-    _protos = np.stack(protos).astype(np.float32)
-    _meta   = meta
-    logger.info(f"✅ {len(meta)} ta embedding yuklandi")
-    return True
+    for emp_id in sorted(by_emp):
+        protos.append(_l2(np.stack(by_emp[emp_id]).mean(axis=0)))
+        meta.append((emp_id, info[emp_id][0], info[emp_id][1]))
+
+    _index = (np.stack(protos).astype(np.float32), meta)
+    print(f"✅ {len(meta)} ta xodim embeddingi yuklandi", flush=True)
+    return len(meta)
+
+
+_load_embeddings = reload_embeddings   # eski nom bilan chaqiruvlar uchun
+
 
 def _match(emb):
-    if _protos is None or len(_meta) == 0:
+    protos, meta = _index
+    if protos is None or not meta:
         return False, None, "Unknown", "", 0.0
-    emb  = _l2(emb)
-    sims = _protos @ emb
-    idx  = int(np.argmax(sims))
-    sim  = float(sims[idx])
-    sid, name, cls = _meta[idx]
+    sims = protos @ _l2(emb)
+    idx = int(np.argmax(sims))
+    sim = float(sims[idx])
+    emp_id, name, position = meta[idx]
     if sim >= MATCH_THRESHOLD:
-        return True, sid, name, cls, sim
+        return True, emp_id, name, position, sim
     return False, None, "Unknown", "", sim
+
 
 def _should_log(key):
     now = time.time()
@@ -156,18 +128,36 @@ def _should_log(key):
         return True
     return False
 
-# ── Frontend ga tez xabar (WebSocket notify) ─────────────────────────────────
+
+# ── Noma'lum shaxslarni takrorlamaslik (embedding kesh) ──────────────────────
+_unknown_cache = {"cam_in": [], "cam_out": []}
+_unknown_cache_lock = threading.Lock()
+UNKNOWN_SIM_THRESH = 0.25
+UNKNOWN_CACHE_TTL = 180
+
+
+def _is_new_unknown(emb, camera_id):
+    emb = _l2(emb)
+    now = time.time()
+    with _unknown_cache_lock:
+        cache = [c for c in _unknown_cache[camera_id] if now - c["first_seen"] < UNKNOWN_CACHE_TTL]
+        _unknown_cache[camera_id] = cache
+        for c in cache:
+            if float(np.dot(c["emb"], emb)) >= UNKNOWN_SIM_THRESH:
+                return False
+        cache.append({"emb": emb, "first_seen": now})
+        return True
+
+
+# ── Frontend ga xabar (WebSocket notify) ─────────────────────────────────────
 def _notify_frontend(payload: dict):
-    global _main_loop
     if _main_loop is None:
         return
     try:
-        asyncio.run_coroutine_threadsafe(
-            _post_notify(payload),
-            _main_loop
-        )
+        asyncio.run_coroutine_threadsafe(_post_notify(payload), _main_loop)
     except Exception as e:
         logger.error(f"Notify xatosi: {e}")
+
 
 async def _post_notify(payload: dict):
     try:
@@ -177,183 +167,131 @@ async def _post_notify(payload: dict):
     except Exception as e:
         logger.error(f"POST notify xatosi: {e}")
 
-# ── Telegram xabar ────────────────────────────────────────────────────────────
-def _get_school_name(school_id=None) -> str:
-    return "Ofis"
 
-
+# ── Telegram kanal ───────────────────────────────────────────────────────────
 def _merge_photos(face_b64: str, db_b64: str) -> bytes:
     try:
         from PIL import Image
-        import io
-        TARGET_H = 400
+        target_h = 400
         imgs = []
-        for b64 in [face_b64, db_b64]:
+        for b64 in (face_b64, db_b64):
             if b64:
                 img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
-                ratio = TARGET_H / img.height
-                img = img.resize((int(img.width * ratio), TARGET_H), Image.LANCZOS)
+                img = img.resize((int(img.width * target_h / img.height), target_h), Image.LANCZOS)
                 imgs.append(img)
-        if len(imgs) == 2:
-            total_w = imgs[0].width + imgs[1].width
-            merged = Image.new("RGB", (total_w, TARGET_H), (30, 30, 30))
-            merged.paste(imgs[0], (0, 0))
-            merged.paste(imgs[1], (imgs[0].width, 0))
-            buf = io.BytesIO()
-            merged.save(buf, format="JPEG", quality=90)
-            return buf.getvalue()
-        elif len(imgs) == 1:
-            buf = io.BytesIO()
-            imgs[0].save(buf, format="JPEG", quality=90)
-            return buf.getvalue()
+        if not imgs:
+            return b""
+        merged = Image.new("RGB", (sum(i.width for i in imgs), target_h), (30, 30, 30))
+        x = 0
+        for i in imgs:
+            merged.paste(i, (x, 0))
+            x += i.width
+        buf = io.BytesIO()
+        merged.save(buf, format="JPEG", quality=90)
+        return buf.getvalue()
     except Exception as e:
-        print(f"⚠️ merge xatosi: {e}", flush=True)
-    return b""
+        print(f"⚠️ Rasm birlashtirish xatosi: {e}", flush=True)
+        return b""
 
-def _send_telegram_known(student_id, name, cls, direction, school_id=1, face_b64="", confidence=0.0):
+
+def _send_telegram_known(employee_id, name, position, direction, face_b64="", confidence=0.0):
+    token = settings.telegram_bot_token
+    chat_id = settings.telegram_channel_id
+    if not token or not chat_id:
+        return
     try:
-        import json as _json
         conn = sqlite3.connect(str(DB_PATH))
-        cur  = conn.cursor()
-        cur.execute(
-            "SELECT NULL, full_name, position, photo_path FROM employees WHERE id=?",
-            (student_id,)
-        )
-        row = cur.fetchone()
-        conn.close()
-        token      = os.getenv("TELEGRAM_BOT_TOKEN")
-        admin_chat = os.getenv("TELEGRAM_CHANNEL_ID")
-        if not token:
-            return
-        school_name = _get_school_name(school_id)
-        emoji       = "✅" if direction == "entry" else "🏠"
-        L           = bot_lang()
-        action      = tr("tg_arrived", L) if direction == "entry" else tr("tg_left", L)
-        now         = datetime.now().strftime("%H:%M")
-        full_name   = row[1] if row else name
-        class_name  = row[2] if row else cls
-        photo_path  = row[3] if row else None
+        try:
+            row = conn.execute(
+                "SELECT full_name, position, photo_path FROM employees WHERE id = ?", (employee_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+
+        full_name  = row[0] if row else name
+        position   = (row[1] if row else position) or "—"
+        photo_path = row[2] if row else None
+
+        L = bot_lang()
+        emoji  = "✅" if direction == "entry" else "🏠"
+        action = tr("tg_arrived", L) if direction == "entry" else tr("tg_left", L)
         msg = (
             f"{emoji} <b>{full_name}</b> {action}\n"
-            f"🏢 {tr('tg_org', L)}: {school_name}\n"
-            f"💼 {tr('tg_position', L)}: {class_name}\n"
-            f"🕐 {tr('tg_time', L)}: {now}\n"
-            f"🎯 {tr('tg_accuracy', L)}: {confidence*100:.1f}%"
+            f"🏢 {tr('tg_org', L)}: {ORG_NAME}\n"
+            f"💼 {tr('tg_position', L)}: {position}\n"
+            f"🕐 {tr('tg_time', L)}: {datetime.now().strftime('%H:%M')}\n"
+            f"🎯 {tr('tg_accuracy', L)}: {confidence * 100:.1f}%"
         )
 
-        def send_album(chat_id):
-            db_photo_b64 = ""
-            if photo_path:
-                clean = photo_path.lstrip("/")
-                db_path = str(settings.ai_photos_dir / clean.split('/')[-1])
-                if os.path.exists(db_path):
-                    with open(db_path, "rb") as pf:
-                        db_photo_b64 = base64.b64encode(pf.read()).decode()
-            merged = _merge_photos(face_b64, db_photo_b64)
-            if merged:
-                requests.post(
-                    f"https://api.telegram.org/bot{token}/sendPhoto",
-                    data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
-                    files={"photo": ("merged.jpg", merged, "image/jpeg")},
-                    timeout=15
-                )
-            elif face_b64:
-                requests.post(
-                    f"https://api.telegram.org/bot{token}/sendPhoto",
-                    data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
-                    files={"photo": ("face.jpg", base64.b64decode(face_b64), "image/jpeg")},
-                    timeout=10
-                )
-            else:
-                requests.post(
-                    f"https://api.telegram.org/bot{token}/sendMessage",
-                    json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
-                    timeout=10
-                )
-        if admin_chat:
-            send_album(admin_chat)
-        if row and row[0]:
-            send_album(row[0])
-        print(f"✅ Telegram (tanilgan): {full_name} - {action}", flush=True)
-    except Exception as e:
-        print(f"❌ Telegram xatosi: {e}", flush=True)
+        db_photo_b64 = ""
+        if photo_path:
+            p = settings.ai_photos_dir / photo_path.split("/")[-1]
+            if p.exists():
+                db_photo_b64 = base64.b64encode(p.read_bytes()).decode()
 
-
-def _send_telegram_unknown(direction, school_id=1, face_b64=""):
-    try:
-        token       = os.getenv("TELEGRAM_BOT_TOKEN")
-        admin_chat  = os.getenv("TELEGRAM_CHANNEL_ID")
-        if not token or not admin_chat:
-            return
-        school_name = _get_school_name(school_id)
-        L           = bot_lang()
-        action      = tr("tg_short_arrived", L) if direction == "entry" else tr("tg_short_left", L)
-        now         = datetime.now().strftime("%H:%M")
-        msg = (
-            f"🚫 {tr('unknown_person', L)} {action}\n"
-            f"🏢 {tr('tg_org', L)}: {school_name}\n"
-            f"🕐 {tr('tg_time', L)}: {now}"
-        )
-        if face_b64:
-            img_bytes = base64.b64decode(face_b64)
+        photo = _merge_photos(face_b64, db_photo_b64)
+        if photo:
             requests.post(
                 f"https://api.telegram.org/bot{token}/sendPhoto",
-                data={"chat_id": admin_chat, "caption": msg, "parse_mode": "HTML"},
-                files={"photo": ("face.jpg", img_bytes, "image/jpeg")},
-                timeout=10
+                data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
+                files={"photo": ("davomat.jpg", photo, "image/jpeg")},
+                timeout=15,
             )
         else:
             requests.post(
                 f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": admin_chat, "text": msg, "parse_mode": "HTML"},
-                timeout=10
+                json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
+                timeout=10,
             )
-        print(f"✅ Telegram (noma'lum): {action} {now}", flush=True)
+        print(f"✅ Telegram: {full_name} - {action}", flush=True)
     except Exception as e:
-        print(f"❌ Telegram (noma'lum) xatosi: {e}", flush=True)
+        print(f"❌ Telegram xatosi: {e}", flush=True)
 
-# ── Attendance yozish + Notify ────────────────────────────────────────────────
-def _save_and_notify(student_id, name, cls, confidence, camera_id, direction, is_known, face_b64="", bbox=None, frame=None):
+
+# ── Davomatni yozish + frontend va Telegram ga xabar ────────────────────────
+def _save_and_notify(employee_id, name, position, confidence, camera_id, direction,
+                     is_known, face_b64="", bbox=None, frame=None):
     try:
-        import json
         from core.database import SessionLocal
         from models.employee import Employee
         from models.attendance import AttendanceLog, DirectionType, AttendanceStatus
 
         att_type = DirectionType.IN if direction == "entry" else DirectionType.OUT
-        known = bool(is_known and student_id)
+        known = bool(is_known and employee_id)
         confidence = float(confidence or 0.0)
         db = SessionLocal()
         try:
             status = None
             if known:
-                emp = db.query(Employee).filter(Employee.id == student_id).first()
+                emp = db.query(Employee).filter(Employee.id == employee_id).first()
                 if not emp:
                     return
-                # 3 daqiqa ichida shu xodim, shu yo'nalishda qayta yozilmaydi
                 last = (db.query(AttendanceLog)
-                        .filter(AttendanceLog.employee_id == student_id, AttendanceLog.direction == att_type)
+                        .filter(AttendanceLog.employee_id == employee_id, AttendanceLog.direction == att_type)
                         .order_by(AttendanceLog.timestamp.desc()).first())
                 if last and last.timestamp and (datetime.now() - last.timestamp).total_seconds() < LOG_COOLDOWN_SEC:
                     return
                 now_hm = datetime.now().strftime("%H:%M")
                 if att_type == DirectionType.IN:
-                    status = AttendanceStatus.LATE if now_hm > (emp.expected_arrival_time or "09:00") else AttendanceStatus.ON_TIME
+                    status = (AttendanceStatus.LATE if now_hm > (emp.expected_arrival_time or "09:00")
+                              else AttendanceStatus.ON_TIME)
                 else:
-                    status = AttendanceStatus.EARLY_LEAVE if now_hm < (emp.expected_departure_time or "18:00") else AttendanceStatus.ON_TIME
+                    status = (AttendanceStatus.EARLY_LEAVE if now_hm < (emp.expected_departure_time or "18:00")
+                              else AttendanceStatus.ON_TIME)
             else:
                 name = "Noma'lum"
 
-            # rasmlar: yuz va qutisi chizilgan to'liq kadr
+            # Rasmlar: yuz va qutisi chizilgan kadr
             snap_dir = Path(str(settings.static_dir)) / "snapshots"
             snap_dir.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            tag = student_id if known else "unknown"
+            tag = employee_id if known else "unknown"
             snapshot_path = frame_path = None
             if face_b64:
                 fn = f"{stamp}_{tag}_face.jpg"
                 (snap_dir / fn).write_bytes(base64.b64decode(face_b64))
                 snapshot_path = f"/static/snapshots/{fn}"
+
             box = None
             if frame is not None and bbox:
                 box = [int(v) for v in bbox]
@@ -369,14 +307,15 @@ def _save_and_notify(student_id, name, cls, confidence, camera_id, direction, is
                 if sc != 1.0:
                     img = cv2.resize(img, (int(iw * sc), int(ih * sc)))
                     rx1, ry1, rx2, ry2 = [int(v * sc) for v in (rx1, ry1, rx2, ry2)]
-                lines = [name, f"ID:{student_id}  {int(confidence * 100)}%"] if known else [tr("unknown", bot_lang())]
+                lines = ([name, f"ID:{employee_id}  {int(confidence * 100)}%"] if known
+                         else [tr("unknown", bot_lang())])
                 _draw_face_box(img, rx1, ry1, rx2, ry2, known, lines)
                 fn = f"{stamp}_{tag}_frame.jpg"
                 cv2.imwrite(str(snap_dir / fn), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
                 frame_path = f"/static/snapshots/{fn}"
 
             log = AttendanceLog(
-                employee_id=student_id if known else None,
+                employee_id=employee_id if known else None,
                 is_known=known,
                 camera_id=camera_id,
                 direction=att_type,
@@ -390,7 +329,8 @@ def _save_and_notify(student_id, name, cls, confidence, camera_id, direction, is
             db.add(log)
             db.commit()
             db.refresh(log)
-            logger.info(f"✅ Yozildi: {name} | {att_type.value} | {status.value if status else 'unknown'} | {confidence*100:.1f}%")
+            print(f"✅ Yozildi: {name} | {att_type.value} | "
+                  f"{status.value if status else 'unknown'} | {confidence * 100:.1f}%", flush=True)
 
             if known:
                 emoji = "✅" if direction == "entry" else "🏠"
@@ -404,10 +344,10 @@ def _save_and_notify(student_id, name, cls, confidence, camera_id, direction, is
             _notify_frontend({
                 "type": "attendance",
                 "log_id": log.id,
-                "employee_id": student_id if known else None,
+                "employee_id": employee_id if known else None,
                 "is_known": known,
                 "name": name,
-                "position": cls,
+                "position": position,
                 "direction": direction,
                 "status": status.value if status else None,
                 "confidence": confidence,
@@ -421,54 +361,53 @@ def _save_and_notify(student_id, name, cls, confidence, camera_id, direction, is
             if known:
                 threading.Thread(
                     target=_send_telegram_known,
-                    args=(student_id, name, cls, direction, 1, face_b64, confidence),
-                    daemon=True
+                    args=(employee_id, name, position, direction, face_b64, confidence),
+                    daemon=True,
                 ).start()
         finally:
             db.close()
     except Exception as e:
-        logger.error(f"Attendance xatosi: {e}")
+        logger.error(f"Davomat yozish xatosi: {e}")
 
-# ── Yuz alignment ─────────────────────────────────────────────────────────────
+
+# ── Yuzni tekislash (ArcFace standarti, 112x112) ─────────────────────────────
+_ARCFACE_DST = np.array([
+    [38.2946, 51.6963],
+    [73.5318, 51.5014],
+    [56.0252, 71.7366],
+    [41.5493, 92.3655],
+    [70.7299, 92.2041],
+], dtype=np.float32)
+
+
 def _align_face(img, landmarks, image_size=112):
-    dst = np.array([
-        [38.2946, 51.6963],
-        [73.5318, 51.5014],
-        [56.0252, 71.7366],
-        [41.5493, 92.3655],
-        [70.7299, 92.2041],
-    ], dtype=np.float32)
-    src = landmarks.reshape(5, 2).astype(np.float32)
-    M, _ = cv2.estimateAffinePartial2D(src, dst)
+    src = np.asarray(landmarks, dtype=np.float32).reshape(5, 2)
+    M, _ = cv2.estimateAffinePartial2D(src, _ARCFACE_DST)
     if M is None:
         return cv2.resize(img, (image_size, image_size))
-    aligned = cv2.warpAffine(img, M, (image_size, image_size))
-    return aligned
+    return cv2.warpAffine(img, M, (image_size, image_size))
 
-# ── Yuz crop helper ───────────────────────────────────────────────────────────
+
 def _crop_face_b64(frame, x1, y1, x2, y2):
     h, w = frame.shape[:2]
     try:
-        pad_x = int((x2 - x1) * 0.4)
-        pad_y = int((y2 - y1) * 0.5)
-        x1p = max(0, x1 - pad_x)
-        y1p = max(0, y1 - pad_y)
-        x2p = min(w, x2 + pad_x)
-        y2p = min(h, y2 + pad_y)
-        crop = frame[y1p:y2p, x1p:x2p]
+        pad_x, pad_y = int((x2 - x1) * 0.4), int((y2 - y1) * 0.5)
+        crop = frame[max(0, y1 - pad_y):min(h, y2 + pad_y), max(0, x1 - pad_x):min(w, x2 + pad_x)]
         if crop.size > 0:
             crop = cv2.resize(crop, (400, 400))
-            _, buf = cv2.imencode('.jpg', crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            _, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
             return base64.b64encode(buf).decode()
     except Exception:
         pass
     return ""
 
-# ── Yuz sifati: noma'lum shaxs faqat to'liq, to'g'ri qaragan yuz bilan yoziladi ─
-MIN_FACE_PX    = 70      # yuz kamida shuncha piksel
-MIN_FACE_SCORE = 0.80    # YuNet ishonchi
-EDGE_MARGIN    = 8       # kadr chetidan masofa
-YAW_MIN, YAW_MAX = 0.6, 1.67   # burun ko'zlar orasida o'rtada bo'lishi (1.0 = to'g'ri)
+
+# ── Yuz sifati: noma'lum shaxs faqat to'liq, to'g'ri qaragan yuz bilan yoziladi
+MIN_FACE_PX = 70
+MIN_FACE_SCORE = 0.80
+EDGE_MARGIN = 8
+YAW_MIN, YAW_MAX = 0.6, 1.67
+
 
 def _face_ok(f, w, h):
     try:
@@ -485,19 +424,15 @@ def _face_ok(f, w, h):
                 return False
         re, le, nose, rm, lmth = lm
         dl, dr = nose[0] - re[0], le[0] - nose[0]
-        if dl <= 0 or dr <= 0:
+        if dl <= 0 or dr <= 0 or not (YAW_MIN <= dl / dr <= YAW_MAX):
             return False
-        if not (YAW_MIN <= dl / dr <= YAW_MAX):
-            return False
-        eyes_y = (re[1] + le[1]) / 2
-        mouth_y = (rm[1] + lmth[1]) / 2
-        if not (eyes_y < nose[1] < mouth_y):
-            return False
-        return True
+        eyes_y, mouth_y = (re[1] + le[1]) / 2, (rm[1] + lmth[1]) / 2
+        return eyes_y < nose[1] < mouth_y
     except Exception:
         return False
 
 
+# ── Rasmga matn va quti chizish ──────────────────────────────────────────────
 _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
@@ -506,76 +441,66 @@ _FONT_CANDIDATES = [
 ]
 _font_cache = {}
 
+
 def _get_font(size):
     from PIL import ImageFont
-    if size in _font_cache:
-        return _font_cache[size]
-    f = None
-    for path in _FONT_CANDIDATES:
-        try:
-            f = ImageFont.truetype(path, size)
-            break
-        except Exception:
-            continue
-    if f is None:
-        f = ImageFont.load_default()
-    _font_cache[size] = f
-    return f
+    if size not in _font_cache:
+        font = None
+        for path in _FONT_CANDIDATES:
+            try:
+                font = ImageFont.truetype(path, size)
+                break
+            except Exception:
+                continue
+        _font_cache[size] = font or ImageFont.load_default()
+    return _font_cache[size]
+
 
 def _put_text(img, text, pos, fs, color, tk):
-    """ASCII bo'lsa cv2, kirill/boshqa harf bo'lsa PIL bilan chizadi."""
+    """ASCII bo'lsa cv2, kirill va boshqa harflar bo'lsa PIL bilan chizadi."""
     if str(text).isascii():
         cv2.putText(img, text, pos, cv2.FONT_HERSHEY_SIMPLEX, fs, color, tk, cv2.LINE_AA)
         return
     try:
-        import numpy as _np
         from PIL import Image, ImageDraw
         pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        d = ImageDraw.Draw(pil)
         rgb = (color[2], color[1], color[0])
-        d.text((int(pos[0]), int(pos[1])), text, font=_get_font(max(12, int(fs * 32))),
-               fill=rgb, anchor="ls", stroke_width=max(0, (tk - 1) // 2), stroke_fill=rgb)
-        img[:] = cv2.cvtColor(_np.array(pil), cv2.COLOR_RGB2BGR)
+        ImageDraw.Draw(pil).text(
+            (int(pos[0]), int(pos[1])), text, font=_get_font(max(12, int(fs * 32))),
+            fill=rgb, anchor="ls", stroke_width=max(0, (tk - 1) // 2), stroke_fill=rgb,
+        )
+        img[:] = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
     except Exception:
         cv2.putText(img, "?", pos, cv2.FONT_HERSHEY_SIMPLEX, fs, color, tk, cv2.LINE_AA)
 
-# ── Chiroyli yuz qutisi: shaffof to'ldirilgan, yupqa chiziq, matn yon tomonda ──
+
 def _draw_face_box(img, x1, y1, x2, y2, known, lines):
     H, W = img.shape[:2]
     color = (80, 220, 70) if known else (70, 70, 235)   # BGR: yashil / qizil
     bw, bh = x2 - x1, y2 - y1
-    th = max(2, int(W / 700))
-    ct = max(2, int(W / 900))   # burchak qalinligi (kichikroq = ingichkaroq)
+    ct = max(2, int(W / 900))
 
-    # yengil shaffof to'ldirish
     ov = img.copy()
     cv2.rectangle(ov, (x1, y1), (x2, y2), color, -1)
     cv2.addWeighted(ov, 0.18, img, 0.82, 0, img)
-
-    # yupqa to'liq kontur
     cv2.rectangle(img, (x1, y1), (x2, y2), color, 1, cv2.LINE_AA)
 
-    # burchak chiziqlari (qalin)
     L = max(10, int(min(bw, bh) * 0.22))
     for (cx, cy, dx, dy) in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
         cv2.line(img, (cx, cy), (cx + dx * L, cy), color, ct, cv2.LINE_AA)
         cv2.line(img, (cx, cy), (cx, cy + dy * L), color, ct, cv2.LINE_AA)
 
-    # 3x3 setka: 9 ta kichik + belgisi
     c = max(2, int(min(bw, bh) * 0.025))
     for i in range(3):
         for j in range(3):
-            px = x1 + int(bw * (j + 1) / 4)
-            py = y1 + int(bh * (i + 1) / 4)
+            px, py = x1 + int(bw * (j + 1) / 4), y1 + int(bh * (i + 1) / 4)
             cv2.line(img, (px - c, py), (px + c, py), color, 1, cv2.LINE_AA)
             cv2.line(img, (px, py - c), (px, py + c), color, 1, cv2.LINE_AA)
 
-    # matn: kattaroq, quti tepasida (joy bo'lmasa pastida)
     fs = max(0.6, W / 1300)
     tk = 2
     step = int(30 * fs) + 4
-    block_h = step * len(lines)
-    ty = y1 - block_h + step - 8
+    ty = y1 - step * len(lines) + step - 8
     if ty < step:
         ty = y2 + step
     tx = max(2, min(x1, W - 220))
@@ -584,365 +509,233 @@ def _draw_face_box(img, x1, y1, x2, y2, known, lines):
         _put_text(img, t, pos, fs, (0, 0, 0), tk + 3)
         _put_text(img, t, pos, fs, (255, 255, 255), tk)
 
-# ── WEBCAM recognition worker ─────────────────────────────────────────────────
-def _webcam_worker():
-    YUNET_PATH = str(settings.yunet_path)
-    detector = cv2.FaceDetectorYN_create(YUNET_PATH, "", (320, 320), score_threshold=0.55, nms_threshold=0.3, top_k=5000)
-    from insightface.app import FaceAnalysis
-    _app = FaceAnalysis(name="buffalo_l", providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-    _app.prepare(ctx_id=0, det_size=(320, 320))
-    rec_model = _app.models["recognition"]
-    logger.info("✅ Webcam worker: YuNet + Align + ArcFace tayyor")
+
+# ── ArcFace modeli (ikkala kamera uchun bitta, RAM tejaladi) ─────────────────
+_rec_model = None
+_rec_lock = threading.Lock()
+
+
+def _get_rec_model():
+    global _rec_model
+    with _rec_lock:
+        if _rec_model is None:
+            from insightface.app import FaceAnalysis
+            app = FaceAnalysis(name="buffalo_l", allowed_modules=["detection", "recognition"],
+                               providers=onnx_providers())
+            app.prepare(ctx_id=0, det_size=(320, 320))
+            _rec_model = app.models["recognition"]
+    return _rec_model
+
+
+# ── Yuz tanish worker (har kamera uchun bittadan) ────────────────────────────
+def _worker(cam: _Camera):
+    detector = cv2.FaceDetectorYN_create(str(settings.yunet_path), "", (320, 320),
+                                         score_threshold=0.55, nms_threshold=0.3, top_k=5000)
+    rec_model = _get_rec_model()
+    print(f"✅ {cam.label}: YuNet + ArcFace tayyor", flush=True)
 
     while _is_running:
-        with _webcam_lock:
-            frame = _webcam_frame.copy() if _webcam_frame is not None else None
+        with cam.lock:
+            frame = cam.frame.copy() if cam.frame is not None else None
         if frame is None:
             time.sleep(0.05)
             continue
+
         h, w = frame.shape[:2]
         detector.setInputSize((w, h))
         try:
-            _, faces_yunet = detector.detect(frame)
+            _, detected = detector.detect(frame)
         except Exception:
             time.sleep(0.05)
             continue
 
         results = []
-        if faces_yunet is None:
-            with _webcam_faces_lock:
-                _webcam_faces.clear()
-                _webcam_faces.extend(results)
-            time.sleep(0.03)
-            continue
-
-        for f in faces_yunet:
+        for f in (detected if detected is not None else []):
             x, y, bw, bh = map(int, f[:4])
             if bw < 40 or bh < 40:
                 continue
             x1, y1 = max(0, x), max(0, y)
             x2, y2 = min(w, x + bw), min(h, y + bh)
-            landmarks = f[4:14]
             try:
-                aligned = _align_face(frame, landmarks)
-                aligned_rgb = cv2.cvtColor(aligned, cv2.COLOR_BGR2RGB)
-                embedding = rec_model.get_feat(aligned_rgb).flatten()
+                aligned = _align_face(frame, f[4:14])
+                # get_feat BGR rasm kutadi (ichida o'zi RGB ga o'giradi)
+                emb = rec_model.get_feat(aligned).flatten().astype(np.float32)
             except Exception as e:
                 logger.debug(f"Embedding xatosi: {e}")
                 continue
 
-            ok, sid, name, cls, sim = _match(embedding.astype(np.float32))
+            ok, emp_id, name, position, sim = _match(emb)
             face_b64 = _crop_face_b64(frame, x1, y1, x2, y2)
-
             results.append({
                 "x1": x1, "y1": y1, "x2": x2, "y2": y2,
-                "is_known":   ok,
-                "student_id": sid,
-                "name":       name,
-                "cls":        cls,
-                "confidence": round(float(sim), 3),
-                "label":      f"{name} ({cls})" if ok else "Unknown",
-                "face_img":   face_b64,
+                "is_known": ok,
+                "employee_id": emp_id,
+                "name": name,
+                "position": position,
+                "confidence": round(sim, 3),
+                "label": f"{name} ({position})" if ok else "Unknown",
+                "face_img": face_b64,
             })
 
+            box = (x1, y1, x2, y2)
             if ok:
-                key = f"webcam_{sid}"
-                if _should_log(key):
-                    threading.Thread(target=_save_and_notify, args=(sid, name, cls, sim, "cam_out", "exit", True, face_b64, (x1, y1, x2, y2), frame), daemon=True).start()
-            elif _face_ok(f, w, h):
-                unknown_key = f"webcam_unknown_{hash(tuple(embedding.astype(np.float32).round(1).tolist())) % 10000}"
-                if _is_new_unknown(embedding.astype(np.float32), "cam_out") and _should_log(unknown_key):
-                    threading.Thread(target=_save_and_notify, args=(None, "Noma'lum", "", float(sim), "cam_out", "exit", False, face_b64, (x1, y1, x2, y2), frame), daemon=True).start()
+                if _should_log(f"{cam.id}_{emp_id}"):
+                    threading.Thread(target=_save_and_notify, daemon=True, args=(
+                        emp_id, name, position, sim, cam.id, cam.direction, True, face_b64, box, frame,
+                    )).start()
+            elif _face_ok(f, w, h) and _is_new_unknown(emb, cam.id):
+                threading.Thread(target=_save_and_notify, daemon=True, args=(
+                    None, "Noma'lum", "", sim, cam.id, cam.direction, False, face_b64, box, frame,
+                )).start()
 
-        with _webcam_faces_lock:
-            _webcam_faces.clear()
-            _webcam_faces.extend(results)
+        with cam.faces_lock:
+            cam.faces[:] = results
         time.sleep(0.03)
 
-# ── EZVIZ recognition worker (video yozishsiz) ────────────────────────────────
-def _ezviz_worker():
-    YUNET_PATH = str(settings.yunet_path)
-    detector = cv2.FaceDetectorYN_create(YUNET_PATH, "", (320, 320), score_threshold=0.55, nms_threshold=0.3, top_k=5000)
-    from insightface.app import FaceAnalysis
-    _app = FaceAnalysis(name="buffalo_l", providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-    _app.prepare(ctx_id=0, det_size=(320, 320))
-    rec_model = _app.models["recognition"]
-    logger.info("✅ Ezviz worker: YuNet + Align + ArcFace tayyor (video yozishsiz)")
 
-    while _is_running:
-        with _ezviz_lock:
-            frame = _ezviz_frame.copy() if _ezviz_frame is not None else None
-        if frame is None:
-            time.sleep(0.05)
-            continue
-
-        # ── Yuz detection ─────────────────────────────────────────────────
-        h, w = frame.shape[:2]
-        detector.setInputSize((w, h))
-        try:
-            _, faces_yunet = detector.detect(frame)
-        except Exception:
-            time.sleep(0.05)
-            continue
-
-        results = []
-        if faces_yunet is None:
-            with _ezviz_faces_lock:
-                _ezviz_faces.clear()
-                _ezviz_faces.extend(results)
-            time.sleep(0.03)
-            continue
-
-        for f in faces_yunet:
-            x, y, bw, bh = map(int, f[:4])
-            if bw < 40 or bh < 40:
-                continue
-            x1, y1 = max(0, x), max(0, y)
-            x2, y2 = min(w, x + bw), min(h, y + bh)
-            landmarks = f[4:14]
-
-            try:
-                aligned     = _align_face(frame, landmarks)
-                aligned_rgb = cv2.cvtColor(aligned, cv2.COLOR_BGR2RGB)
-                embedding   = rec_model.get_feat(aligned_rgb).flatten()
-            except Exception as e:
-                logger.debug(f"Embedding xatosi: {e}")
-                continue
-
-            ok, sid, name, cls, sim = _match(embedding.astype(np.float32))
-            face_b64 = _crop_face_b64(frame, x1, y1, x2, y2)
-
-            results.append({
-                "x1": x1, "y1": y1, "x2": x2, "y2": y2,
-                "is_known":   ok,
-                "student_id": sid,
-                "name":       name,
-                "cls":        cls,
-                "confidence": round(float(sim), 3),
-                "label":      f"{name} ({cls})" if ok else "Unknown",
-                "face_img":   face_b64,
-            })
-
-            if ok:
-                key = f"ezviz_{sid}"
-                if _should_log(key):
-                    threading.Thread(
-                        target=_save_and_notify,
-                        args=(sid, name, cls, sim, "cam_in", "entry", True, face_b64, (x1, y1, x2, y2), frame),
-                        daemon=True
-                    ).start()
-            elif _face_ok(f, w, h):
-                unknown_key = f"ezviz_unknown_{hash(tuple(embedding.astype(np.float32).round(1).tolist())) % 10000}"
-                if _is_new_unknown(embedding.astype(np.float32), "cam_in") and _should_log(unknown_key):
-                    threading.Thread(
-                        target=_save_and_notify,
-                        args=(None, "Noma'lum", "", float(sim), "cam_in", "entry", False, face_b64, (x1, y1, x2, y2), frame),
-                        daemon=True
-                    ).start()
-
-        with _ezviz_faces_lock:
-            _ezviz_faces.clear()
-            _ezviz_faces.extend(results)
-        time.sleep(0.03)
-
-# ── Kamera capture threadlari (uzilsa qayta ulanadi) ──────────────────────────
-def _ezviz_capture():
-    global _ezviz_frame
-    _capture_loop("cam_in (keldi)", EZVIZ_RTSP, _ezviz_lock, lambda f: globals().__setitem__("_ezviz_frame", f))
-
-def _webcam_capture():
-    global _webcam_frame
-    _capture_loop("cam_out (ketdi)", CAMERA_OUT_RTSP, _webcam_lock, lambda f: globals().__setitem__("_webcam_frame", f))
-
-def _capture_loop(label, url, lock, setter):
-    if url == "" or url is None:
-        print(f"❌ {label}: manba .env da yo'q", flush=True)
+# ── Kameradan kadr olish (uzilsa qayta ulanadi) ──────────────────────────────
+def _capture_loop(cam: _Camera):
+    if cam.source == "" or cam.source is None:
+        print(f"❌ {cam.label}: manba .env da yo'q", flush=True)
         return
     cap = None
     while _is_running:
         if cap is None or not cap.isOpened():
             if cap is not None:
                 cap.release()
-            cap = cv2.VideoCapture(url)
+            cap = cv2.VideoCapture(cam.source)
             if not cap.isOpened():
-                print(f"❌ {label} ochilmadi, 5s da qayta uriniladi", flush=True)
+                print(f"❌ {cam.label} ochilmadi, 5s da qayta uriniladi", flush=True)
                 time.sleep(5)
                 continue
-            print(f"✅ {label} ulandi", flush=True)
+            print(f"✅ {cam.label} ulandi", flush=True)
         ret, frame = cap.read()
         if not ret:
-            print(f"⚠️ {label} kadr yo'q, qayta ulanmoqda", flush=True)
+            print(f"⚠️ {cam.label} kadr yo'q, qayta ulanmoqda", flush=True)
             cap.release()
             cap = None
             time.sleep(3)
             continue
-        with lock:
-            setter(frame)
+        with cam.lock:
+            cam.frame = frame
         time.sleep(0.03)
     if cap is not None:
         cap.release()
 
-# ── Start / Stop ──────────────────────────────────────────────────────────────
+
+# ── Start / Stop ─────────────────────────────────────────────────────────────
 def start_cameras():
     global _is_running
     if _is_running:
         print("⚠️ Kameralar allaqachon ishlamoqda!", flush=True)
         return
     _is_running = True
-    _load_embeddings()
-
-    threading.Thread(target=_ezviz_capture, daemon=True).start()
-    threading.Thread(target=_webcam_capture, daemon=True).start()
-    threading.Thread(target=_webcam_worker, daemon=True).start()
-    time.sleep(2)
-    threading.Thread(target=_ezviz_worker,  daemon=True).start()
+    reload_embeddings()
+    for cam in CAMS.values():
+        threading.Thread(target=_capture_loop, args=(cam,), daemon=True).start()
+    for cam in CAMS.values():
+        threading.Thread(target=_worker, args=(cam,), daemon=True).start()
     print("🚀 Ikkala kamera ham ishga tushdi!", flush=True)
+
 
 def stop_cameras():
     global _is_running
     _is_running = False
+    for cam in CAMS.values():
+        with cam.lock:
+            cam.frame = None
+        with cam.faces_lock:
+            cam.faces.clear()
     print("🛑 Kameralar to'xtatildi!", flush=True)
 
-# ── API Endpointlar ───────────────────────────────────────────────────────────
+
+# ── API endpointlar ──────────────────────────────────────────────────────────
 @router.get("/list")
 async def list_cameras():
     return {"cameras": [
         {"id": "cam_out", "name": "Chiqish kamera (.81)"},
-        {"id": "cam_in",  "name": "Kirish kamera (.83)"},
+        {"id": "cam_in", "name": "Kirish kamera (.83)"},
     ]}
+
 
 @router.post("/start")
 async def start_all():
     global _main_loop
-    _main_loop = asyncio.get_event_loop()
+    _main_loop = asyncio.get_running_loop()
     start_cameras()
     return {"status": "started", "message": "Ikkala kamera ishga tushdi"}
+
 
 @router.post("/stop")
 async def stop_all():
     stop_cameras()
     return {"status": "stopped"}
 
+
 @router.get("/status")
 async def camera_status():
     return {
         "is_running": _is_running,
-        "webcam_frame": _webcam_frame is not None,
-        "ezviz_frame":  _ezviz_frame  is not None,
-        "embeddings":   len(_meta),
+        "webcam_frame": CAMS["cam_out"].frame is not None,
+        "ezviz_frame": CAMS["cam_in"].frame is not None,
+        "embeddings": len(_index[1]),
     }
 
-# ── WEBCAM stream ─────────────────────────────────────────────────────────────
-@router.websocket("/stream/cam_out")
-async def webcam_stream(websocket: WebSocket):
-    global _webcam_frame
+
+async def _stream(websocket: WebSocket, cam: _Camera):
     await websocket.accept()
-
-    cap = cv2.VideoCapture(CAMERA_OUT_RTSP)
-    if not cap.isOpened():
-        await websocket.send_json({"error": "Hikvision kamera ochilmadi"})
-        await websocket.close()
-        return
-
-    logger.info("✅ Webcam stream ochildi")
-
     try:
         while True:
-            ret, frame = cap.read()
-            if not ret:
-                await asyncio.sleep(0.1)
-                continue
-
-            with _webcam_lock:
-                _webcam_frame = frame.copy()
-
-            with _webcam_faces_lock:
-                faces = list(_webcam_faces)
-
-            fh, fw = frame.shape[:2]
-            _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
-            frame_b64 = base64.b64encode(buf).decode()
-
-            await websocket.send_json({
-                "frame":     frame_b64,
-                "faces":     faces,
-                "fw":        fw,
-                "fh":        fh,
-                "timestamp": time.time(),
-            })
-            await asyncio.sleep(0.04)
-
-    except WebSocketDisconnect:
-        pass
-    except Exception as e:
-        logger.error(f"Webcam stream xatosi: {e}")
-    finally:
-        cap.release()
-        with _webcam_lock:
-            _webcam_frame = None
-        logger.info("Webcam stream yopildi")
-
-# ── EZVIZ stream ──────────────────────────────────────────────────────────────
-@router.websocket("/stream/ezviz_0")
-async def ezviz_stream(websocket: WebSocket):
-    await websocket.accept()
-    logger.info("✅ Ezviz stream ochildi")
-
-    try:
-        while True:
-            with _ezviz_lock:
-                frame = _ezviz_frame.copy() if _ezviz_frame is not None else None
-
+            with cam.lock:
+                frame = cam.frame.copy() if cam.frame is not None else None
             if frame is None:
-                # Kamera hali tayyor emas — kutamiz
                 await websocket.send_json({"waiting": True})
                 await asyncio.sleep(0.2)
                 continue
-
-            with _ezviz_faces_lock:
-                faces = list(_ezviz_faces)
-
+            with cam.faces_lock:
+                faces = list(cam.faces)
             fh, fw = frame.shape[:2]
-            _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
-            frame_b64 = base64.b64encode(buf).decode()
-
+            _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
             await websocket.send_json({
-                "frame":     frame_b64,
-                "faces":     faces,
-                "fw":        fw,
-                "fh":        fh,
+                "frame": base64.b64encode(buf).decode(),
+                "faces": faces,
+                "fw": fw,
+                "fh": fh,
                 "timestamp": time.time(),
             })
             await asyncio.sleep(0.04)
-
     except WebSocketDisconnect:
         pass
     except Exception as e:
-        logger.error(f"Ezviz stream xatosi: {e}")
-    finally:
-        logger.info("Ezviz stream yopildi")
+        logger.error(f"{cam.label} stream xatosi: {e}")
 
 
-# ── Jonli ko'rinish: AI qutilari chizilgan kadr (frontend uchun) ──────────────
-from fastapi import Depends, Response, HTTPException
-from core.dependencies import get_current_user
+@router.websocket("/stream/cam_out")
+async def cam_out_stream(websocket: WebSocket):
+    await _stream(websocket, CAMS["cam_out"])
 
-@router.get("/snapshot/{cam}")
-def camera_snapshot(cam: str, user=Depends(get_current_user), lang: str = _Depends(get_lang)):
-    if cam == "cam_in":
-        lock, faces_lock, faces_ref = _ezviz_lock, _ezviz_faces_lock, _ezviz_faces
-        frame = _ezviz_frame
-    elif cam == "cam_out":
-        lock, faces_lock, faces_ref = _webcam_lock, _webcam_faces_lock, _webcam_faces
-        frame = _webcam_frame
-    else:
+
+@router.websocket("/stream/cam_in")
+async def cam_in_stream(websocket: WebSocket):
+    await _stream(websocket, CAMS["cam_in"])
+
+
+@router.websocket("/stream/ezviz_0")   # eski frontend manzili
+async def cam_in_stream_legacy(websocket: WebSocket):
+    await _stream(websocket, CAMS["cam_in"])
+
+
+@router.get("/snapshot/{cam_id}")
+def camera_snapshot(cam_id: str, user=Depends(get_current_user), lang: str = Depends(get_lang)):
+    cam = CAMS.get(cam_id)
+    if cam is None:
         raise HTTPException(404, "Kamera topilmadi")
-    if frame is None:
+    with cam.lock:
+        img = cam.frame.copy() if cam.frame is not None else None
+    if img is None:
         raise HTTPException(503, "Kamera signali yo'q")
-    with lock:
-        img = frame.copy()
-    with faces_lock:
-        faces = list(faces_ref)
+    with cam.faces_lock:
+        faces = list(cam.faces)
 
     h, w = img.shape[:2]
     scale = 800 / w
@@ -950,10 +743,10 @@ def camera_snapshot(cam: str, user=Depends(get_current_user), lang: str = _Depen
     for f in faces:
         x1, y1, x2, y2 = [int(v * scale) for v in (f["x1"], f["y1"], f["x2"], f["y2"])]
         if f["is_known"]:
-            lines = [f["name"], f"ID:{f['student_id']}  {int(f['confidence'] * 100)}%"]
+            lines = [f["name"], f"ID:{f['employee_id']}  {int(f['confidence'] * 100)}%"]
         else:
             lines = [tr("unknown", lang)]
         _draw_face_box(img, x1, y1, x2, y2, f["is_known"], lines)
     _put_text(img, tr("ai_faces", lang).format(n=len(faces)), (10, 26), 0.7, (255, 255, 255), 2)
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 72])
+    _, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 72])
     return Response(content=buf.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
