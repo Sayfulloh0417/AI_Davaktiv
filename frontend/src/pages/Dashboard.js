@@ -24,19 +24,29 @@ function Stat({ label, value, color, active, onClick }) {
   );
 }
 
+const st = (s) => String(s || "").toLowerCase();
+
 export default function Dashboard() {
   const { t } = useT();
   const { tick, online } = useLive();
   const [data, setData] = useState(null);
+  const [logs, setLogs] = useState([]);
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState(null);
 
-  const load = () =>
-    api
-      .get("/api/attendance/today")
-      .then((r) => { setData(r.data); setErr(""); })
-      .catch((e) => setErr(errMsg(e)));
+  const load = async () => {
+    try {
+      const r = await api.get("/api/attendance/today");
+      setData(r.data);
+      const d = r.data.date;
+      const ev = await api.get("/api/attendance", { params: { date_from: d, date_to: d, limit: 500 } });
+      setLogs(ev.data.filter((l) => l.is_known));
+      setErr("");
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
 
   useEffect(() => { load(); }, [tick]);
   useEffect(() => {
@@ -44,16 +54,21 @@ export default function Dashboard() {
     return () => clearInterval(i);
   }, []);
 
-  // Jurnalda faqat bugun kelgan/ketgan xodimlar
-  const arrived = (data?.employees || []).filter((e) => e.state !== "absent");
-  const shown = filter === "all" ? arrived : arrived.filter((e) => e.state === filter);
+  // Davomat jurnali: har bir kirish/chiqish alohida qator
+  const shown = logs.filter((l) =>
+    filter === "all" ? true
+      : filter === "late" ? st(l.status) === "late"
+      : !["late", "early_leave"].includes(st(l.status))
+  );
   const unknown = data?.unknown || [];
+  const openLog = (l) => setModal({ logs: [l], name: personName(t, l.full_name, l.is_known) });
 
-  const openEmp = (e) => {
-    const logs = [e.log, e.out_log].filter(Boolean);
-    if (logs.length) setModal({ logs, name: e.full_name });
+  const statusBadge = (l) => {
+    const s = st(l.status);
+    if (s === "late") return <Badge k="late" />;
+    if (s === "early_leave") return <Badge k="late">{t("dash.earlyLeave")}</Badge>;
+    return s ? <Badge k="present" /> : "—";
   };
-  const openUnknown = (l) => setModal({ logs: [l], name: personName(t, l.full_name, l.is_known) });
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -91,7 +106,7 @@ export default function Dashboard() {
             {data && !unknown.length && <Empty text={t("dash.noUnknown")} />}
             {unknown.slice(0, 30).map((l) => (
               <div key={l.id} className="who click" style={{ padding: "8px 0", cursor: "pointer" }}
-                onClick={() => openUnknown(l)}>
+                onClick={() => openLog(l)}>
                 {l.snapshot_path
                   ? <img className="thumb" src={fileUrl(l.snapshot_path)} alt="" />
                   : <Avatar name="?" size={36} />}
@@ -105,10 +120,10 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Xodimlar jurnali */}
+      {/* Davomat jurnali */}
       <div className="card">
         <div className="row" style={{ marginBottom: 12, justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <b>{t("dash.today")} {data?.date ? `(${data.date})` : ""}</b>
+          <b>{t("dash.journal")} {data?.date ? `(${data.date})` : ""}</b>
           <div className="row" style={{ gap: 12, alignItems: "center" }}>
             <div className="tabs">
               {[
@@ -119,7 +134,7 @@ export default function Dashboard() {
                 <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{label}</button>
               ))}
             </div>
-            {arrived.length > 0 && <ClearLogsButton kind="known" onDone={load} />}
+            {logs.length > 0 && <ClearLogsButton kind="known" onDone={load} />}
           </div>
         </div>
         <div className="scroll">
@@ -128,25 +143,27 @@ export default function Dashboard() {
               <thead>
                 <tr>
                   <th>{t("emp.name")}</th>
+                  <th>{t("dash.direction")}</th>
                   <th>{t("common.status")}</th>
-                  <th>{t("dash.arrived")}</th>
-                  <th>{t("dash.left")}</th>
-                  <th>{t("dash.expected")}</th>
+                  <th>{t("dash.time")}</th>
+                  <th>{t("dash.accuracy")}</th>
                 </tr>
               </thead>
               <tbody>
-                {shown.map((e) => (
-                  <tr key={e.employee_id} className="click" onClick={() => openEmp(e)}>
+                {shown.map((l) => (
+                  <tr key={l.id} className="click" onClick={() => openLog(l)}>
                     <td>
                       <div className="who">
-                        <Avatar name={e.full_name} src={fileUrl((e.log || e.out_log)?.snapshot_path)} size={36} />
-                        <div><b>{e.full_name}</b><small>{e.position || "—"}</small></div>
+                        {l.snapshot_path
+                          ? <img className="thumb" src={fileUrl(l.snapshot_path)} alt="" />
+                          : <Avatar name={l.full_name} size={36} />}
+                        <div><b>{l.full_name}</b><small>{l.position || "—"}</small></div>
                       </div>
                     </td>
-                    <td><Badge k={e.state} /></td>
-                    <td>{e.arrived_at ? fmtTime(e.arrived_at) : "—"}</td>
-                    <td>{e.left_at ? fmtTime(e.left_at) : "—"}</td>
-                    <td>{e.expected_arrival_time || "—"}</td>
+                    <td><Badge k={l.direction} /></td>
+                    <td>{statusBadge(l)}</td>
+                    <td><b>{fmtTime(l.timestamp)}</b></td>
+                    <td>{Math.round((l.confidence || 0) * 100)}%</td>
                   </tr>
                 ))}
               </tbody>

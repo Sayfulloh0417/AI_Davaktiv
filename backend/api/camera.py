@@ -51,6 +51,8 @@ class _Camera:
         self.lock = threading.Lock()
         self.faces = []
         self.faces_lock = threading.Lock()
+        self.pending_unknown = None       # tasdiqlanishini kutayotgan noma'lum yuz
+        self.recent_known = []            # [(vaqt, box)] oxirgi tanilgan yuzlar
 
 
 CAMS = {
@@ -574,6 +576,23 @@ def _get_rec_model():
     return _rec_model
 
 
+# ── Double logging oldini olish ─────────────────────────────────────────────
+UNKNOWN_CONFIRM_SEC = 1.5   # noma'lum yuz shuncha vaqt kuzatiladi
+UNKNOWN_GONE_SEC = 1.0      # yuz shuncha vaqt ko'rinmasa, kuzatuv yakunlanadi
+KNOWN_MEMORY_SEC = 3.0      # shu oraliqda shu joyda tanilgan yuz bo'lsa, noma'lum yozilmaydi
+
+
+def _same_place(a, b):
+    """a qutining markazi b qutining (50% kengaytirilgan) ichidami."""
+    ax, ay = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2
+    bw, bh = b[2] - b[0], b[3] - b[1]
+    return (b[0] - bw * 0.5) <= ax <= (b[2] + bw * 0.5) and (b[1] - bh * 0.5) <= ay <= (b[3] + bh * 0.5)
+
+
+def _spawn_save(*args):
+    threading.Thread(target=_save_and_notify, args=args, daemon=True).start()
+
+
 # ── Yuz tanish worker (har kamera uchun bittadan) ────────────────────────────
 def _worker(cam: _Camera):
     detector = cv2.FaceDetectorYN_create(str(settings.yunet_path), "", (320, 320),
@@ -596,6 +615,7 @@ def _worker(cam: _Camera):
             time.sleep(0.05)
             continue
 
+        now = time.time()
         results = []
         for f in (detected if detected is not None else []):
             x, y, bw, bh = map(int, f[:4])
@@ -613,6 +633,7 @@ def _worker(cam: _Camera):
 
             ok, emp_id, name, position, sim = _match(emb)
             face_b64 = _crop_face_b64(frame, x1, y1, x2, y2)
+            box = (x1, y1, x2, y2)
             results.append({
                 "x1": x1, "y1": y1, "x2": x2, "y2": y2,
                 "is_known": ok,
@@ -624,16 +645,35 @@ def _worker(cam: _Camera):
                 "face_img": face_b64,
             })
 
-            box = (x1, y1, x2, y2)
             if ok:
+                cam.recent_known.append((now, box))
+                p = cam.pending_unknown
+                if p and _same_place(box, p["box"]):
+                    cam.pending_unknown = None          # o'sha odam tanildi: noma'lum bekor
                 if _should_log(f"{cam.id}_{emp_id}"):
-                    threading.Thread(target=_save_and_notify, daemon=True, args=(
-                        emp_id, name, position, sim, cam.id, cam.direction, True, face_b64, box, frame,
-                    )).start()
-            elif _face_ok(f, w, h) and _is_new_unknown(emb, cam.id):
-                threading.Thread(target=_save_and_notify, daemon=True, args=(
-                    None, "Noma'lum", "", sim, cam.id, cam.direction, False, face_b64, box, frame,
-                )).start()
+                    _spawn_save(emp_id, name, position, sim, cam.id, cam.direction,
+                                True, face_b64, box, frame)
+            elif _face_ok(f, w, h):
+                p = cam.pending_unknown
+                q = bw * bh                              # katta yuz = sifatliroq kadr
+                if p is None:
+                    cam.pending_unknown = {"first": now, "last": now, "box": box, "q": q,
+                                           "emb": emb, "sim": sim, "face": face_b64,
+                                           "bbox": box, "frame": frame}
+                elif _same_place(box, p["box"]):
+                    p["last"], p["box"] = now, box
+                    if q > p["q"]:
+                        p.update(q=q, emb=emb, sim=sim, face=face_b64, bbox=box, frame=frame)
+
+        # Noma'lum yuzni yakunlash: 1.5 s o'tdi yoki yuz ko'rinmay qoldi
+        cam.recent_known = [(t, b) for t, b in cam.recent_known if now - t < KNOWN_MEMORY_SEC]
+        p = cam.pending_unknown
+        if p and (now - p["first"] >= UNKNOWN_CONFIRM_SEC or now - p["last"] >= UNKNOWN_GONE_SEC):
+            cam.pending_unknown = None
+            seen_known = any(_same_place(b, p["box"]) for _, b in cam.recent_known)
+            if not seen_known and _is_new_unknown(p["emb"], cam.id):
+                _spawn_save(None, "Noma'lum", "", p["sim"], cam.id, cam.direction,
+                            False, p["face"], p["bbox"], p["frame"])
 
         with cam.faces_lock:
             cam.faces[:] = results
