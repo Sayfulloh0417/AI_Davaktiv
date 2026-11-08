@@ -23,3 +23,4 @@ project_dump*.txt
 *.bak
 *.backup
 backend/students_data.json
+backups/
