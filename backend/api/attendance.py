@@ -84,6 +84,10 @@ def today(db: Session = Depends(get_db), user=Depends(get_current_user)):
             "arrived_at": first_in.timestamp.isoformat() if first_in else None,
             "left_at": last_out.timestamp.isoformat() if last_out else None,
             "expected_arrival_time": emp.expected_arrival_time,
+            "expected_departure_time": emp.expected_departure_time,
+            "employee_id_number": emp.employee_id_number,
+            "phone": emp.phone,
+            "photo_path": emp.photo_path,
             "log": _row(first_in) if first_in else None,
             "out_log": _row(last_out) if last_out else None,
         })
@@ -126,6 +130,7 @@ def report(date_from: Optional[date] = None, date_to: Optional[date] = None,
     for emp in db.query(Employee).filter(Employee.is_active == True).order_by(Employee.full_name).all():
         out.append({
             "employee_id": emp.id, "full_name": emp.full_name, "position": emp.position,
+            "photo_path": emp.photo_path,
             "days_present": len(days.get(emp.id, ())), "days_late": len(lates.get(emp.id, ())),
             "days_total": total_days,
         })

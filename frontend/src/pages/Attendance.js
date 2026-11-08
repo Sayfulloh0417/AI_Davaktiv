@@ -43,18 +43,17 @@ export default function Attendance() {
       </div>
       <div className="scroll">
         <table className="tbl">
-          <thead><tr><th>{t("common.time")}</th><th>{t("emp.name")}</th><th>{t("common.direction")}</th><th>{t("common.status")}</th><th>{t("common.accuracy")}</th><th>{t("common.photo")}</th></tr></thead>
+          <thead><tr><th>{t("common.time")}</th><th>{t("emp.name")}</th><th>{t("common.direction")}</th><th>{t("common.status")}</th><th>{t("common.accuracy")}</th></tr></thead>
           <tbody>
             {(rows || []).map((l) => {
               const nm = personName(t, l.full_name, l.is_known);
               return (
                 <tr key={l.id} className="click" onClick={() => setImg(l)}>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtDT(l.timestamp)}</td>
-                  <td><div className="who"><Avatar name={nm || "?"} size={36} /><div><b>{nm}</b><small>{l.position || "—"}</small></div></div></td>
+                  <td><div className="who"><Avatar name={nm || "?"} src={l.snapshot_path ? fileUrl(l.snapshot_path) : undefined} size={36} /><div><b>{nm}</b><small>{l.position || "—"}</small></div></div></td>
                   <td><Badge k={l.direction} /></td>
                   <td>{l.status ? <Badge k={l.status} /> : "—"}</td>
                   <td>{l.confidence != null ? Math.round(l.confidence * 100) + "%" : "—"}</td>
-                  <td>{l.snapshot_path ? <img className="thumb" src={fileUrl(l.snapshot_path)} alt="" onClick={() => setImg(l)} /> : "—"}</td>
                 </tr>
               );
             })}

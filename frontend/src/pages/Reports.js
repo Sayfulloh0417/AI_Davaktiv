@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid } from "recharts";
-import api from "../api";
+import api, { fileUrl } from "../api";
 import { Icon, Avatar, Empty } from "../components/ui";
 import { useT } from "../i18n";
 
@@ -62,7 +62,7 @@ export default function Reports() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.employee_id}>
-                  <td><div className="who"><Avatar name={r.full_name} size={36} /><div><b>{r.full_name}</b><small>{r.position || "—"}</small></div></div></td>
+                  <td><div className="who"><Avatar name={r.full_name} src={r.photo_path ? fileUrl(r.photo_path) : undefined} size={36} /><div><b>{r.full_name}</b><small>{r.position || "—"}</small></div></div></td>
                   <td>{r.days_present} {t("rep.days")}</td>
                   <td>{r.days_late ? <span className="badge warn">{r.days_late} {t("rep.days")}</span> : <span className="badge ok">0</span>}</td>
                   <td><div className="row"><div className="bar"><i style={{ width: r.rate + "%" }} /></div><b>{r.rate}%</b></div></td>

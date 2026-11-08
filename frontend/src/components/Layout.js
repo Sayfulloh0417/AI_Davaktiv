@@ -1,3 +1,4 @@
+import ImageLightbox from "./ImageLightbox";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "./ui";
@@ -76,7 +77,7 @@ export default function Layout() {
             <button className="icon-btn round" onClick={toggle}><Icon n={theme === "dark" ? "sun" : "moon"} /></button>
           </div>
         </header>
-        <div className="page"><Outlet /></div>
+        <div className="page"><Outlet /><ImageLightbox /></div>
       </main>
     </div>
   );

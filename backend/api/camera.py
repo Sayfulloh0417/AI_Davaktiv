@@ -51,7 +51,7 @@ class _Camera:
         self.lock = threading.Lock()
         self.faces = []
         self.faces_lock = threading.Lock()
-        self.pending_unknown = None       # tasdiqlanishini kutayotgan noma'lum yuz
+        self.pending = []                 # tasdiqlanishini kutayotgan noma'lum yuzlar
         self.recent_known = []            # [(vaqt, box)] oxirgi tanilgan yuzlar
 
 
@@ -451,11 +451,11 @@ def _crop_face_b64(frame, x1, y1, x2, y2):
     return ""
 
 
-# ── Yuz sifati: noma'lum shaxs faqat to'liq, to'g'ri qaragan yuz bilan yoziladi
-MIN_FACE_PX = 70
-MIN_FACE_SCORE = 0.80
-EDGE_MARGIN = 8
-YAW_MIN, YAW_MAX = 0.6, 1.67
+# ── Yuz sifati: noma'lum shaxs faqat yetarlicha aniq yuz bilan yoziladi ─────
+MIN_FACE_PX = 60
+MIN_FACE_SCORE = 0.70
+EDGE_MARGIN = 4                 # yuz nuqtalari (ko'z, burun, og'iz) kadr ichida bo'lsin
+YAW_MIN, YAW_MAX = 0.45, 2.2    # burun ko'zlar orasida (1.0 = to'g'ri qaragan)
 
 
 def _face_ok(f, w, h):
@@ -465,17 +465,17 @@ def _face_ok(f, w, h):
             return False
         if bw < MIN_FACE_PX or bh < MIN_FACE_PX:
             return False
-        if x < EDGE_MARGIN or y < EDGE_MARGIN or x + bw > w - EDGE_MARGIN or y + bh > h - EDGE_MARGIN:
-            return False
         lm = np.array(f[4:14], dtype=np.float32).reshape(5, 2)
         for px, py in lm:
+            if px < EDGE_MARGIN or py < EDGE_MARGIN or px > w - EDGE_MARGIN or py > h - EDGE_MARGIN:
+                return False
             if px < x or px > x + bw or py < y or py > y + bh:
                 return False
-        re, le, nose, rm, lmth = lm
-        dl, dr = nose[0] - re[0], le[0] - nose[0]
+        re_, le, nose, rm, lmth = lm
+        dl, dr = nose[0] - re_[0], le[0] - nose[0]
         if dl <= 0 or dr <= 0 or not (YAW_MIN <= dl / dr <= YAW_MAX):
             return False
-        eyes_y, mouth_y = (re[1] + le[1]) / 2, (rm[1] + lmth[1]) / 2
+        eyes_y, mouth_y = (re_[1] + le[1]) / 2, (rm[1] + lmth[1]) / 2
         return eyes_y < nose[1] < mouth_y
     except Exception:
         return False
@@ -523,6 +523,72 @@ def _put_text(img, text, pos, fs, color, tk):
         cv2.putText(img, "?", pos, cv2.FONT_HERSHEY_SIMPLEX, fs, color, tk, cv2.LINE_AA)
 
 
+_FONT_REGULAR = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+]
+_font_regular_cache = {}
+
+
+def _get_font_regular(size):
+    from PIL import ImageFont
+    if size not in _font_regular_cache:
+        font = None
+        for path in _FONT_REGULAR:
+            try:
+                font = ImageFont.truetype(path, size)
+                break
+            except Exception:
+                continue
+        if font is None:
+            try:
+                font = ImageFont.load_default(size=size)
+            except TypeError:
+                font = ImageFont.load_default()
+        _font_regular_cache[size] = font
+    return _font_regular_cache[size]
+
+
+def _draw_label(img, x1, y1, y2, lines, color):
+    """Quti tepasida ingichka shriftli, yarim shaffof label (ism + ID/aniqlik)."""
+    try:
+        from PIL import Image, ImageDraw
+        H, W = img.shape[:2]
+        size = max(12, int(W / 44))
+        fonts = [_get_font_regular(size)] + [_get_font_regular(max(10, int(size * 0.8)))] * (len(lines) - 1)
+        pad_x, pad_y, gap = int(size * 0.55), int(size * 0.35), int(size * 0.25)
+
+        pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).convert("RGBA")
+        layer = Image.new("RGBA", pil.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        boxes = [d.textbbox((0, 0), t, font=f) for t, f in zip(lines, fonts)]
+        tw = max(b[2] - b[0] for b in boxes)
+        th = sum(b[3] - b[1] for b in boxes) + gap * (len(lines) - 1)
+        bw, bh = tw + 2 * pad_x, th + 2 * pad_y
+
+        bx = max(0, min(x1, W - bw))
+        by = y1 - bh - 6
+        if by < 0:
+            by = min(H - bh, y2 + 6)
+
+        accent = (color[2], color[1], color[0])           # BGR -> RGB
+        ty = by + pad_y
+        for i, (t, f, b) in enumerate(zip(lines, fonts, boxes)):
+            fill = (255, 255, 255, 255) if i == 0 else accent + (255,)
+            tx, tyy = bx + pad_x - b[0], ty - b[1]
+            d.text((tx + 1, tyy + 1), t, font=f, fill=(0, 0, 0, 170))   # yengil soya (o'qilishi uchun)
+            d.text((tx, tyy), t, font=f, fill=fill)
+            ty += (b[3] - b[1]) + gap
+
+        out = Image.alpha_composite(pil, layer).convert("RGB")
+        img[:] = cv2.cvtColor(np.array(out), cv2.COLOR_RGB2BGR)
+    except Exception as e:
+        logger.debug(f"Label chizish xatosi: {e}")
+
+
 def _draw_face_box(img, x1, y1, x2, y2, known, lines):
     H, W = img.shape[:2]
     color = (80, 220, 70) if known else (70, 70, 235)   # BGR: yashil / qizil
@@ -546,17 +612,7 @@ def _draw_face_box(img, x1, y1, x2, y2, known, lines):
             cv2.line(img, (px - c, py), (px + c, py), color, 1, cv2.LINE_AA)
             cv2.line(img, (px, py - c), (px, py + c), color, 1, cv2.LINE_AA)
 
-    fs = max(0.6, W / 1300)
-    tk = 2
-    step = int(30 * fs) + 4
-    ty = y1 - step * len(lines) + step - 8
-    if ty < step:
-        ty = y2 + step
-    tx = max(2, min(x1, W - 220))
-    for i, t in enumerate(lines):
-        pos = (tx, ty + i * step)
-        _put_text(img, t, pos, fs, (0, 0, 0), tk + 3)
-        _put_text(img, t, pos, fs, (255, 255, 255), tk)
+    _draw_label(img, x1, y1, y2, lines, color)
 
 
 # ── ArcFace modeli (ikkala kamera uchun bitta, RAM tejaladi) ─────────────────
@@ -577,16 +633,24 @@ def _get_rec_model():
 
 
 # ── Double logging oldini olish ─────────────────────────────────────────────
-UNKNOWN_CONFIRM_SEC = 1.5   # noma'lum yuz shuncha vaqt kuzatiladi
+UNKNOWN_FAST_SEC = 0.8      # aniq begona yuz (o'xshashlik past) shuncha vaqtda yoziladi
+UNKNOWN_SLOW_SEC = 2.5      # xodimga o'xshab turgan yuz (chegaraga yaqin) shuncha kutiladi
+UNKNOWN_MIN_FRAMES = 3      # kamida shuncha kadrda noma'lum bo'lishi kerak
+NEAR_MATCH_MARGIN = 0.08    # MATCH_THRESHOLD dan shuncha past bo'lsa ham "o'xshash" hisoblanadi
 UNKNOWN_GONE_SEC = 1.0      # yuz shuncha vaqt ko'rinmasa, kuzatuv yakunlanadi
-KNOWN_MEMORY_SEC = 3.0      # shu oraliqda shu joyda tanilgan yuz bo'lsa, noma'lum yozilmaydi
+KNOWN_MEMORY_SEC = 3.0      # shu oraliqda AYNAN shu joyda tanilgan yuz bo'lsa, noma'lum yozilmaydi
+SAME_FACE_IOU = 0.3         # ikki quti bitta yuz deb hisoblanishi uchun minimal IoU
 
 
-def _same_place(a, b):
-    """a qutining markazi b qutining (50% kengaytirilgan) ichidami."""
-    ax, ay = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2
-    bw, bh = b[2] - b[0], b[3] - b[1]
-    return (b[0] - bw * 0.5) <= ax <= (b[2] + bw * 0.5) and (b[1] - bh * 0.5) <= ay <= (b[3] + bh * 0.5)
+def _iou(a, b):
+    """Ikki qutining kesishish/birlashish nisbati (0..1)."""
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+    if inter == 0:
+        return 0.0
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / float(area(a) + area(b) - inter)
 
 
 def _spawn_save(*args):
@@ -647,33 +711,45 @@ def _worker(cam: _Camera):
 
             if ok:
                 cam.recent_known.append((now, box))
-                p = cam.pending_unknown
-                if p and _same_place(box, p["box"]):
-                    cam.pending_unknown = None          # o'sha odam tanildi: noma'lum bekor
+                # Shu joydagi kutilayotgan noma'lum yuz aslida shu xodim edi: bekor qilinadi
+                cam.pending = [p for p in cam.pending if _iou(box, p["box"]) < SAME_FACE_IOU]
                 if _should_log(f"{cam.id}_{emp_id}"):
                     _spawn_save(emp_id, name, position, sim, cam.id, cam.direction,
                                 True, face_b64, box, frame)
             elif _face_ok(f, w, h):
-                p = cam.pending_unknown
                 q = bw * bh                              # katta yuz = sifatliroq kadr
-                if p is None:
-                    cam.pending_unknown = {"first": now, "last": now, "box": box, "q": q,
-                                           "emb": emb, "sim": sim, "face": face_b64,
-                                           "bbox": box, "frame": frame}
-                elif _same_place(box, p["box"]):
+                p = max(cam.pending, key=lambda c: _iou(box, c["box"]), default=None)
+                if p is not None and _iou(box, p["box"]) >= SAME_FACE_IOU:
                     p["last"], p["box"] = now, box
+                    p["frames"] += 1
+                    p["best_sim"] = max(p["best_sim"], sim)
                     if q > p["q"]:
                         p.update(q=q, emb=emb, sim=sim, face=face_b64, bbox=box, frame=frame)
+                else:
+                    cam.pending.append({"first": now, "last": now, "box": box, "q": q,
+                                        "frames": 1, "best_sim": sim,
+                                        "emb": emb, "sim": sim, "face": face_b64,
+                                        "bbox": box, "frame": frame})
 
-        # Noma'lum yuzni yakunlash: 1.5 s o'tdi yoki yuz ko'rinmay qoldi
+        # Noma'lum yuzlarni yakunlash
         cam.recent_known = [(t, b) for t, b in cam.recent_known if now - t < KNOWN_MEMORY_SEC]
-        p = cam.pending_unknown
-        if p and (now - p["first"] >= UNKNOWN_CONFIRM_SEC or now - p["last"] >= UNKNOWN_GONE_SEC):
-            cam.pending_unknown = None
-            seen_known = any(_same_place(b, p["box"]) for _, b in cam.recent_known)
+        still = []
+        for p in cam.pending:
+            near = p["best_sim"] >= MATCH_THRESHOLD - NEAR_MATCH_MARGIN     # xodimga o'xshaydi
+            need = UNKNOWN_SLOW_SEC if near else UNKNOWN_FAST_SEC
+            ready = now - p["first"] >= need and p["frames"] >= UNKNOWN_MIN_FRAMES
+            gone = now - p["last"] >= UNKNOWN_GONE_SEC
+            if not ready and not gone:
+                still.append(p)
+                continue
+            # yuz tez o'tib ketgan bo'lsa: faqat aniq begona va yetarli kadr bo'lsa yoziladi
+            if gone and not ready and (near or p["frames"] < UNKNOWN_MIN_FRAMES):
+                continue
+            seen_known = any(_iou(b, p["box"]) >= SAME_FACE_IOU for _, b in cam.recent_known)
             if not seen_known and _is_new_unknown(p["emb"], cam.id):
                 _spawn_save(None, "Noma'lum", "", p["sim"], cam.id, cam.direction,
                             False, p["face"], p["bbox"], p["frame"])
+        cam.pending = still
 
         with cam.faces_lock:
             cam.faces[:] = results

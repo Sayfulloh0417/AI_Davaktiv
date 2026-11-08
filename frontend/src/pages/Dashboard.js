@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api, { errMsg, fileUrl } from "../api";
-import { Avatar, Badge, Empty, fmtTime, fmtDT, personName } from "../components/ui";
+import { Avatar, Badge, Empty, Modal, fmtTime, fmtDT, personName } from "../components/ui";
 import CameraPanel from "../components/CameraPanel";
 import ClearLogsButton from "../components/ClearLogsButton";
 import LogModal from "../components/LogModal";
@@ -26,6 +26,48 @@ function Stat({ label, value, color, active, onClick }) {
 
 const st = (s) => String(s || "").toLowerCase();
 
+// Kelmagan xodim haqida to'liq ma'lumot oynasi
+function EmployeeModal({ emp, onClose }) {
+  const { t } = useT();
+  const [last, setLast] = useState(undefined);
+
+  useEffect(() => {
+    api.get("/api/attendance", { params: { employee_id: emp.employee_id, limit: 1 } })
+      .then((r) => setLast(r.data[0] || null))
+      .catch(() => setLast(null));
+  }, [emp.employee_id]);
+
+  const rows = [
+    [t("dash.empNo"), emp.employee_id_number || "—"],
+    [t("dash.position"), emp.position || "—"],
+    [t("dash.phone"), emp.phone || "—"],
+    [t("dash.workHours"), `${emp.expected_arrival_time || "09:00"} – ${emp.expected_departure_time || "18:00"}`],
+    [t("common.status"), <Badge k="absent" />],
+    [t("dash.lastSeen"), last === undefined ? "…" : last ? fmtDT(last.timestamp) : t("dash.never")],
+  ];
+
+  return (
+    <Modal title={emp.full_name} onClose={onClose}>
+      <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "flex-start" }}>
+        {emp.photo_path
+          ? <img src={fileUrl(emp.photo_path)} alt=""
+              style={{ width: 170, height: 170, objectFit: "cover", borderRadius: 14 }} />
+          : <Avatar name={emp.full_name} size={120} />}
+        <div style={{ flex: 1, minWidth: 240 }}>
+          {rows.map(([k, v]) => (
+            <div key={k} className="row"
+              style={{ justifyContent: "space-between", alignItems: "center", padding: "10px 0",
+                       borderBottom: "1px solid rgba(127,127,127,.15)" }}>
+              <small style={{ opacity: 0.7 }}>{k}</small>
+              <b>{v}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Dashboard() {
   const { t } = useT();
   const { tick, online } = useLive();
@@ -34,6 +76,7 @@ export default function Dashboard() {
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState(null);
+  const [empModal, setEmpModal] = useState(null);
 
   const load = async () => {
     try {
@@ -56,11 +99,12 @@ export default function Dashboard() {
 
   // Davomat jurnali: har bir kirish/chiqish alohida qator
   const shown = logs.filter((l) =>
-    filter === "all" ? true
+    filter === "all" || filter === "absent" ? true
       : filter === "late" ? st(l.status) === "late"
       : !["late", "early_leave"].includes(st(l.status))
   );
   const unknown = data?.unknown || [];
+  const absentList = (data?.employees || []).filter((e) => e.state === "absent");
   const openLog = (l) => setModal({ logs: [l], name: personName(t, l.full_name, l.is_known) });
 
   const statusBadge = (l) => {
@@ -82,7 +126,8 @@ export default function Dashboard() {
           active={filter === "present"} onClick={() => setFilter("present")} />
         <Stat label={t("dash.late")} value={data?.late} color="#f59e0b"
           active={filter === "late"} onClick={() => setFilter("late")} />
-        <Stat label={t("dash.absent")} value={data?.absent} color="#ef4444" />
+        <Stat label={t("dash.absent")} value={data?.absent} color="#ef4444"
+          active={filter === "absent"} onClick={() => setFilter("absent")} />
         <Stat label={t("dash.unknown")} value={data?.unknown_count} color="#8b5cf6" />
       </div>
 
@@ -130,15 +175,49 @@ export default function Dashboard() {
                 ["all", t("common.all")],
                 ["present", t("dash.tab.present")],
                 ["late", t("dash.tab.late")],
+                ["absent", t("dash.tab.absent")],
               ].map(([k, label]) => (
                 <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{label}</button>
               ))}
             </div>
-            {logs.length > 0 && <ClearLogsButton kind="known" onDone={load} />}
+            {logs.length > 0 && filter !== "absent" && <ClearLogsButton kind="known" onDone={load} />}
           </div>
         </div>
         <div className="scroll">
-          {shown.length > 0 && (
+          {filter === "absent" && absentList.length > 0 && (
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>{t("emp.name")}</th>
+                  <th>{t("dash.empNo")}</th>
+                  <th>{t("dash.phone")}</th>
+                  <th>{t("dash.workHours")}</th>
+                  <th>{t("common.status")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {absentList.map((e) => (
+                  <tr key={e.employee_id} className="click" style={{ cursor: "pointer" }}
+                    onClick={() => setEmpModal(e)}>
+                    <td>
+                      <div className="who">
+                        {e.photo_path
+                          ? <img className="thumb" src={fileUrl(e.photo_path)} alt="" />
+                          : <Avatar name={e.full_name} size={36} />}
+                        <div><b>{e.full_name}</b><small>{e.position || "—"}</small></div>
+                      </div>
+                    </td>
+                    <td>{e.employee_id_number || "—"}</td>
+                    <td>{e.phone || "—"}</td>
+                    <td>{e.expected_arrival_time || "09:00"} – {e.expected_departure_time || "18:00"}</td>
+                    <td><Badge k="absent" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {filter === "absent" && data && !absentList.length && <Empty text={t("dash.allArrived")} />}
+          {filter !== "absent" && shown.length > 0 && (
             <table className="tbl">
               <thead>
                 <tr>
@@ -169,12 +248,13 @@ export default function Dashboard() {
               </tbody>
             </table>
           )}
-          {data && !shown.length && <Empty text={t("dash.noArrivals")} />}
+          {filter !== "absent" && data && !shown.length && <Empty text={t("dash.noArrivals")} />}
           {!data && !err && <div className="skel" style={{ margin: 20 }} />}
         </div>
       </div>
 
       {modal && <LogModal logs={modal.logs} name={modal.name} onClose={() => setModal(null)} />}
+      {empModal && <EmployeeModal emp={empModal} onClose={() => setEmpModal(null)} />}
     </div>
   );
 }
