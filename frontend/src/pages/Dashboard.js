@@ -139,7 +139,7 @@ export default function Dashboard() {
                   <tr key={e.employee_id} className="click" onClick={() => openEmp(e)}>
                     <td>
                       <div className="who">
-                        <Avatar name={e.full_name} size={36} />
+                        <Avatar name={e.full_name} src={fileUrl((e.log || e.out_log)?.snapshot_path)} size={36} />
                         <div><b>{e.full_name}</b><small>{e.position || "—"}</small></div>
                       </div>
                     </td>

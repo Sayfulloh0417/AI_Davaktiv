@@ -248,6 +248,47 @@ def _send_telegram_known(employee_id, name, position, direction, face_b64="", co
         print(f"❌ Telegram xatosi: {e}", flush=True)
 
 
+_last_unknown_tg = {}
+
+
+def _send_telegram_unknown(direction, face_b64="", confidence=0.0, camera_id=None):
+    token = settings.telegram_bot_token
+    chat_id = settings.telegram_channel_id
+    if not token or not chat_id:
+        return
+    import time as _t
+    now = _t.time()
+    if now - _last_unknown_tg.get(direction, 0) < LOG_COOLDOWN_SEC:
+        return
+    _last_unknown_tg[direction] = now
+    try:
+        L = bot_lang()
+        action = tr("tg_arrived", L) if direction == "entry" else tr("tg_left", L)
+        msg = (
+            f"🚫 <b>{tr('unknown', L)}</b> {action}\n"
+            f"🏢 {tr('tg_org', L)}: {ORG_NAME}\n"
+            f"🕐 {tr('tg_time', L)}: {datetime.now().strftime('%H:%M')}\n"
+            f"🎯 {tr('tg_accuracy', L)}: {confidence * 100:.1f}%"
+        )
+        photo = base64.b64decode(face_b64) if face_b64 else b""
+        if photo:
+            requests.post(
+                f"https://api.telegram.org/bot{token}/sendPhoto",
+                data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
+                files={"photo": ("unknown.jpg", photo, "image/jpeg")},
+                timeout=15,
+            )
+        else:
+            requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
+                timeout=10,
+            )
+        print(f"✅ Telegram: noma'lum shaxs - {action}", flush=True)
+    except Exception as e:
+        print(f"❌ Telegram xatosi (noma'lum): {e}", flush=True)
+
+
 # ── Davomatni yozish + frontend va Telegram ga xabar ────────────────────────
 def _save_and_notify(employee_id, name, position, confidence, camera_id, direction,
                      is_known, face_b64="", bbox=None, frame=None):
@@ -362,6 +403,12 @@ def _save_and_notify(employee_id, name, position, confidence, camera_id, directi
                 threading.Thread(
                     target=_send_telegram_known,
                     args=(employee_id, name, position, direction, face_b64, confidence),
+                    daemon=True,
+                ).start()
+            else:
+                threading.Thread(
+                    target=_send_telegram_unknown,
+                    args=(direction, face_b64, confidence, camera_id),
                     daemon=True,
                 ).start()
         finally:
