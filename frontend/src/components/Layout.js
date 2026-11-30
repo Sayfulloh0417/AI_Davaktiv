@@ -1,3 +1,4 @@
+import AgentWidget from "./AgentWidget";
 import ImageLightbox from "./ImageLightbox";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -78,6 +79,7 @@ export default function Layout() {
           </div>
         </header>
         <div className="page"><Outlet /><ImageLightbox /></div>
+      <AgentWidget />
       </main>
     </div>
   );

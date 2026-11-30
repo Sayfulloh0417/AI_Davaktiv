@@ -52,5 +52,11 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+from dotenv import dotenv_values as _dv
+_env_gemini = _dv(BASE_DIR / ".env").get("GEMINI_API_KEY")
+if _env_gemini:
+    settings.gemini_api_key = _env_gemini
+
+
 for _d in (settings.static_dir, settings.ai_photos_dir, settings.results_dir):
     _d.mkdir(parents=True, exist_ok=True)

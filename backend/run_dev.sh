@@ -1,4 +1,5 @@
 #!/bin/bash
+unset GEMINI_API_KEY
 cd "$(dirname "$(readlink -f "$0")")"
 source /home/uzb/Documents/Xavfsiz/AI_Davaktiv/venv/bin/activate
 

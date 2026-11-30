@@ -7,8 +7,28 @@ from datetime import date
 
 router = APIRouter(prefix="/api/agent", tags=["Agent"])
 
-GEMINI_MODEL = "gemini-3.1-flash-lite"
-GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+MODELS_TO_TRY = [
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-2.0-flash",
+]
+
+
+def _discover_flash_model(api_key: str) -> str | None:
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            timeout=10,
+        )
+        for m in r.json().get("models", []):
+            name = m.get("name", "").replace("models/", "")
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" in methods and "flash" in name:
+                return name
+    except Exception:
+        pass
+    return None
 
 
 def get_db_context() -> str:
@@ -21,63 +41,71 @@ def get_db_context() -> str:
         cursor.execute("SELECT COUNT(*) FROM employees WHERE is_active=1")
         total = cursor.fetchone()[0]
 
-        # Bugun kelganlar
+        # Bugun kelgan xodimlar (vaqtida va kechikkan)
         cursor.execute("""
-            SELECT COUNT(DISTINCT employee_id) FROM attendance_logs
-            WHERE DATE(timestamp) = ? AND direction='entry'
+            SELECT e.id, e.full_name, e.position, MIN(a.timestamp) as check_in,
+                   COALESCE(NULLIF(e.expected_arrival_time, ''), '09:00') as exp_time,
+                   MIN(a.status) as st
+            FROM attendance_logs a
+            JOIN employees e ON a.employee_id = e.id
+            WHERE DATE(a.timestamp) = ? AND a.direction = 'IN'
+              AND a.employee_id IS NOT NULL AND e.is_active = 1
+            GROUP BY e.id
         """, (today,))
-        came = cursor.fetchone()[0]
+        arrived_rows = cursor.fetchall()
+        came = len(arrived_rows)
+
+        on_time_rows = []
+        late_rows = []
+        for r in arrived_rows:
+            t_in = r[3][11:16]
+            if r[5] == "LATE" or t_in > r[4]:
+                late_rows.append((r[1], r[2], t_in))
+            else:
+                on_time_rows.append((r[1], r[2], t_in))
+
+        on_time_str = "\n".join([f"  - {r[0]} ({r[1] or 'lavozim yo\'q'}, kirish: {r[2]})" for r in on_time_rows]) or "  Yo'q"
+        late_str = "\n".join([f"  - {r[0]} ({r[1] or 'lavozim yo\'q'}, kirish: {r[2]})" for r in late_rows]) or "  Hech kim kechikmadi"
 
         # Bugun ketganlar
         cursor.execute("""
             SELECT COUNT(DISTINCT employee_id) FROM attendance_logs
-            WHERE DATE(timestamp) = ? AND direction='exit'
+            WHERE DATE(timestamp) = ? AND direction='OUT' AND employee_id IS NOT NULL
         """, (today,))
         left = cursor.fetchone()[0]
 
-        # F5: Kechikkan xodimlar (09:00 dan keyin kirganlar)
-        cursor.execute("""
-            SELECT e.full_name, MIN(a.timestamp) as check_in
-            FROM attendance_logs a
-            JOIN employees e ON a.employee_id = e.id
-            WHERE DATE(a.timestamp) = ? AND a.direction = 'entry'
-            GROUP BY a.employee_id
-            HAVING TIME(MIN(a.timestamp)) > '09:00:00'
-        """, (today,))
-        late_rows = cursor.fetchall()
-        late_count = len(late_rows)
-        if late_rows:
-            late_str = "\n".join([f"  - {r[0]} (kirish: {r[1][11:16]})" for r in late_rows])
-        else:
-            late_str = "  Hech kim kechhikmadi"
-
-        # Kelmaganlar ro'yxati
+        # Kelmaganlar ro'yxati (employee_id IS NOT NULL sharti bilan)
         cursor.execute("""
             SELECT e.full_name, e.position FROM employees e
             WHERE e.is_active = 1
               AND e.id NOT IN (
                   SELECT DISTINCT employee_id FROM attendance_logs
-                  WHERE DATE(timestamp) = ? AND direction = 'entry'
+                  WHERE DATE(timestamp) = ? AND direction = 'IN' AND employee_id IS NOT NULL
               )
         """, (today,))
         absent_rows = cursor.fetchall()
-        if absent_rows:
-            absent_str = "\n".join([f"  - {r[0]} ({r[1] or 'lavozim kiritilmagan'})" for r in absent_rows])
-        else:
-            absent_str = "  Hammasi kelgan"
+        absent_count = len(absent_rows)
+        absent_str = "\n".join([f"  - {r[0]} ({r[1] or 'lavozim kiritilmagan'})" for r in absent_rows]) or "  Hammasi kelgan"
 
-        # Ishtirok foizi
+        # Noma'lum shaxslar soni
+        cursor.execute("""
+            SELECT COUNT(*) FROM attendance_logs
+            WHERE DATE(timestamp) = ? AND (is_known = 0 OR employee_id IS NULL)
+        """, (today,))
+        unknown_count = cursor.fetchone()[0]
+
         percent = round(came / total * 100) if total > 0 else 0
 
-        # Oxirgi 5 ta hodisa
+        # Oxirgi 5 ta xodim hodisasi
         cursor.execute("""
             SELECT e.full_name, a.direction, a.timestamp
             FROM attendance_logs a
             JOIN employees e ON a.employee_id = e.id
+            WHERE a.employee_id IS NOT NULL
             ORDER BY a.timestamp DESC LIMIT 5
         """)
         recent = cursor.fetchall()
-        direction_uz = {"entry": "kirdi", "exit": "chiqdi"}
+        direction_uz = {"IN": "kirdi", "OUT": "chiqdi"}
         recent_str = "\n".join([
             f"  - {r[0]} {r[2][11:16]}da {direction_uz.get(r[1], r[1])}"
             for r in recent
@@ -95,8 +123,14 @@ def get_db_context() -> str:
         return f"""Bugun: {today}
 Jami faol xodimlar: {total}
 Bugun kelganlar: {came} ({percent}%)
+Vaqtida kelganlar: {len(on_time_rows)}
+Kechikkanlar: {len(late_rows)}
+Kelmaganlar: {absent_count}
 Bugun ketganlar: {left}
-Kechikkanlar: {late_count}
+Noma'lum shaxslar: {unknown_count}
+
+Vaqtida kelganlar ro'yxati:
+{on_time_str}
 
 Kechikkanlar ro'yxati:
 {late_str}
@@ -112,6 +146,80 @@ Xodimlar ro'yxati:
 
     except Exception as e:
         return f"DB xatosi: {e}"
+
+
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+]
+
+
+def _get_candidate_models() -> list[str]:
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={settings.gemini_api_key}",
+            timeout=10,
+        )
+        if r.status_code == 200 and "models" in r.json():
+            live = [
+                m["name"].replace("models/", "")
+                for m in r.json()["models"]
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+                and "flash" in m["name"]
+                and "thinking" not in m["name"]
+                and "image" not in m["name"]
+                and "audio" not in m["name"]
+            ]
+            ordered = [m for m in FALLBACK_MODELS if m in live]
+            for m in live:
+                if m not in ordered:
+                    ordered.append(m)
+            if ordered:
+                return ordered
+    except Exception:
+        pass
+    return FALLBACK_MODELS
+
+
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+]
+
+
+def _get_candidate_models() -> list[str]:
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={settings.gemini_api_key}",
+            timeout=10,
+        )
+        if r.status_code == 200 and "models" in r.json():
+            live = [
+                m["name"].replace("models/", "")
+                for m in r.json()["models"]
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+                and "flash" in m["name"]
+                and "thinking" not in m["name"]
+                and "image" not in m["name"]
+                and "audio" not in m["name"]
+            ]
+            ordered = [m for m in FALLBACK_MODELS if m in live]
+            for m in live:
+                if m not in ordered:
+                    ordered.append(m)
+            if ordered:
+                return ordered
+    except Exception:
+        pass
+    return FALLBACK_MODELS
 
 
 @router.post("/chat")
@@ -148,32 +256,28 @@ async def chat(body: dict):
         }
     }
 
-    for attempt in range(3):
+    last_error = "Hozir tizim band. Biroz kutib qayta urinib ko'ring."
+    for model in _get_candidate_models():
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             resp = requests.post(
-                f"{GEMINI_URL}?key={settings.gemini_api_key}",
+                f"{url}?key={settings.gemini_api_key}",
                 json=payload,
-                timeout=30
+                timeout=20
             )
             data = resp.json()
 
-            if resp.status_code == 503:
-                if attempt < 2:
-                    time.sleep(2)
-                    continue
-                return {"reply": "Hozir tizim band. Biroz kutib qayta urinib ko'ring."}
+            if resp.status_code in (404, 429, 503):
+                last_error = data.get("error", {}).get("message", last_error)
+                continue
 
             if "candidates" in data:
                 answer = data["candidates"][0]["content"]["parts"][0]["text"]
                 return {"reply": answer}
-            else:
-                error_msg = data.get("error", {}).get("message", "Noma'lum xato")
-                return {"reply": f"API xatosi: {error_msg}"}
 
+            last_error = data.get("error", {}).get("message", "Noma'lum xato")
         except Exception as e:
-            if attempt < 2:
-                time.sleep(2)
-                continue
-            return {"reply": f"Ulanish xatosi: {str(e)}"}
+            last_error = f"Ulanish xatosi: {str(e)}"
+            continue
 
-    return {"reply": "Hozir tizim band. Biroz kutib qayta urinib ko'ring."}
+    return {"reply": f"API xatosi: {last_error}"}
