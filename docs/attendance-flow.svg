@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="999" height="539" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="30" y="38" font-size="20" font-weight="700" fill="#1f2328">Davomatni aniqlash jarayoni</text>
+
+  <!-- Row 1 -->
+  <rect x="30" y="70" width="150" height="70" rx="10" fill="#eef6ff" stroke="#4a90d9"/>
+  <text x="105" y="100" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Kamera kadri</text>
+  <text x="105" y="120" font-size="12" fill="#57606a" text-anchor="middle">RTSP oqim</text>
+
+  <rect x="215" y="70" width="150" height="70" rx="10" fill="#eef6ff" stroke="#4a90d9"/>
+  <text x="290" y="100" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Yuzni topish</text>
+  <text x="290" y="120" font-size="12" fill="#57606a" text-anchor="middle">YuNet · InsightFace</text>
+
+  <rect x="400" y="70" width="150" height="70" rx="10" fill="#eef6ff" stroke="#4a90d9"/>
+  <text x="475" y="100" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Embedding</text>
+  <text x="475" y="120" font-size="12" fill="#57606a" text-anchor="middle">ArcFace · 512 o'lcham</text>
+
+  <path d="M665 45 L755 105 L665 165 L575 105 z" fill="#fff7ea" stroke="#e3b365" stroke-width="1.5"/>
+  <text x="665" y="100" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Moslik</text>
+  <text x="665" y="120" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">≥ 0.45 ?</text>
+
+  <rect x="810" y="70" width="160" height="70" rx="10" fill="#e9f7ec" stroke="#57a64a"/>
+  <text x="890" y="100" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Taniqli xodim</text>
+  <text x="890" y="120" font-size="12" fill="#57606a" text-anchor="middle">is_known = true</text>
+
+  <path d="M180 105 H213" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M365 105 H398" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M550 105 H573" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M755 105 H808" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="782" y="96" font-size="12" font-weight="700" fill="#1a7f37" text-anchor="middle">Ha</text>
+
+  <!-- Known branch -->
+  <rect x="810" y="220" width="160" height="70" rx="10" fill="#fff7ea" stroke="#e3b365"/>
+  <text x="890" y="248" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Cooldown tekshiruvi</text>
+  <text x="890" y="268" font-size="12" fill="#57606a" text-anchor="middle">30 s ichida takror — o'tkazib</text>
+  <text x="890" y="283" font-size="12" fill="#57606a" text-anchor="middle">yuboriladi</text>
+  <path d="M890 140 V218" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+
+  <rect x="810" y="330" width="160" height="70" rx="10" fill="#e9f7ec" stroke="#57a64a"/>
+  <text x="890" y="358" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Davomat yozish</text>
+  <text x="890" y="378" font-size="12" fill="#57606a" text-anchor="middle">vaqtida · kechikdi · erta ketdi</text>
+  <path d="M890 290 V328" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="900" y="314" font-size="12" fill="#57606a">o'tdi</text>
+
+  <!-- Unknown branch -->
+  <rect x="580" y="250" width="170" height="70" rx="10" fill="#fdeaea" stroke="#d1566a"/>
+  <text x="665" y="278" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Noma'lum shaxs</text>
+  <text x="665" y="298" font-size="12" fill="#57606a" text-anchor="middle">yoziladi: is_known = false</text>
+  <path d="M665 165 V248" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="678" y="212" font-size="12" font-weight="700" fill="#cf222e">Yo'q</text>
+
+  <!-- Messages -->
+  <rect x="585" y="440" width="385" height="70" rx="10" fill="#eaf8fb" stroke="#5bb6cf"/>
+  <text x="777" y="468" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">Xabar yuborish</text>
+  <text x="777" y="490" font-size="12" fill="#57606a" text-anchor="middle">WebSocket → Bosh sahifa · Telegram kanal (yuz rasmi bilan)</text>
+  <path d="M665 320 V438" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M890 400 V438" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+
+  <!-- Settings note -->
+  <rect x="30" y="220" width="500" height="290" rx="12" fill="#fffbea" stroke="#e3c565"/>
+  <text x="50" y="250" font-size="15" font-weight="700" fill="#9a6700">Asosiy qoidalar</text>
+  <text x="50" y="284" font-size="13" fill="#1f2328">• Kirish kamerasi → KELDI, chiqish kamerasi → KETDI.</text>
+  <text x="50" y="312" font-size="13" fill="#1f2328">• Moslik chegarasi: MATCH_THRESHOLD = 0.45.</text>
+  <text x="50" y="340" font-size="13" fill="#1f2328">• Bir xodim uchun takroriy yozuv oralig'i: COOLDOWN_SEC = 30.</text>
+  <text x="50" y="368" font-size="13" fill="#1f2328">• Kechikish: kelish vaqti kutilgan vaqtdan keyin bo'lsa</text>
+  <text x="62" y="386" font-size="13" fill="#1f2328">(standart 09:00), erta ketish — 18:00 dan oldin.</text>
+  <text x="50" y="414" font-size="13" fill="#1f2328">• Noma'lum shaxslar ham jurnalga yoziladi va Telegramga</text>
+  <text x="62" y="432" font-size="13" fill="#1f2328">yuboriladi.</text>
+  <text x="50" y="460" font-size="13" fill="#1f2328">• Har bir yozuvga yuz rasmi va yuz belgilangan kadr saqlanadi.</text>
+</svg>

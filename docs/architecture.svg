@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1119" height="599" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+
+  <text x="40" y="46" font-size="22" font-weight="700" fill="#1f2328">DavAktiv_AI — tizim arxitekturasi</text>
+  <text x="40" y="70" font-size="13" fill="#57606a">Kameradan davomat jurnalgacha: ma'lumotlar qaysi yo'l bilan o'tadi</text>
+
+  <!-- Kameralar -->
+  <rect x="40" y="110" width="220" height="300" rx="12" fill="#eef6ff" stroke="#9cc3f0"/>
+  <text x="58" y="138" font-size="15" font-weight="700" fill="#0b5cad">Kameralar</text>
+  <rect x="60" y="160" width="180" height="90" rx="10" fill="#ffffff" stroke="#4a90d9"/>
+  <text x="150" y="198" font-size="15" font-weight="700" fill="#1f2328" text-anchor="middle">Kirish kamerasi</text>
+  <text x="150" y="222" font-size="13" fill="#57606a" text-anchor="middle">RTSP · H.264</text>
+  <rect x="60" y="290" width="180" height="90" rx="10" fill="#ffffff" stroke="#4a90d9"/>
+  <text x="150" y="328" font-size="15" font-weight="700" fill="#1f2328" text-anchor="middle">Chiqish kamerasi</text>
+  <text x="150" y="352" font-size="13" fill="#57606a" text-anchor="middle">RTSP · H.264</text>
+
+  <!-- Backend -->
+  <rect x="330" y="110" width="360" height="420" rx="12" fill="#f3f9f1" stroke="#8cc084"/>
+  <text x="350" y="138" font-size="15" font-weight="700" fill="#1a7f37">Backend — FastAPI (Python)</text>
+
+  <rect x="355" y="156" width="310" height="52" rx="10" fill="#ffffff" stroke="#57a64a"/>
+  <text x="510" y="178" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">REST API · WebSocket</text>
+  <text x="510" y="197" font-size="12" fill="#57606a" text-anchor="middle">/api/... va /ws/notifications</text>
+
+  <rect x="355" y="226" width="310" height="58" rx="10" fill="#ffffff" stroke="#8cc084"/>
+  <text x="510" y="250" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">1. Kadr olish</text>
+  <text x="510" y="270" font-size="12" fill="#57606a" text-anchor="middle">OpenCV · RTSP oqim</text>
+
+  <rect x="355" y="298" width="310" height="58" rx="10" fill="#ffffff" stroke="#8cc084"/>
+  <text x="510" y="322" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">2. Yuzni topish</text>
+  <text x="510" y="342" font-size="12" fill="#57606a" text-anchor="middle">YuNet · InsightFace (det_10g)</text>
+
+  <rect x="355" y="370" width="310" height="58" rx="10" fill="#ffffff" stroke="#8cc084"/>
+  <text x="510" y="394" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">3. Tanish</text>
+  <text x="510" y="414" font-size="12" fill="#57606a" text-anchor="middle">ArcFace embedding · moslik ≥ 0.45</text>
+
+  <rect x="355" y="442" width="310" height="58" rx="10" fill="#ffffff" stroke="#8cc084"/>
+  <text x="510" y="466" font-size="14" font-weight="700" fill="#1f2328" text-anchor="middle">4. Davomat mantiqi</text>
+  <text x="510" y="486" font-size="12" fill="#57606a" text-anchor="middle">cooldown 30 s · vaqtida / kechikdi</text>
+
+  <!-- Frontend -->
+  <rect x="760" y="110" width="320" height="140" rx="12" fill="#fff7ea" stroke="#e3b365"/>
+  <text x="778" y="138" font-size="15" font-weight="700" fill="#9a6700">Frontend — React.js</text>
+  <text x="778" y="166" font-size="13" fill="#1f2328">Bosh sahifa · Xodimlar</text>
+  <text x="778" y="188" font-size="13" fill="#1f2328">Davomat · Hisobotlar</text>
+  <text x="778" y="210" font-size="13" fill="#1f2328">Jonli bildirishnomalar</text>
+  <text x="778" y="232" font-size="13" fill="#1f2328">UZ · RU · EN, yorug' / qorong'i mavzu</text>
+
+  <!-- DB -->
+  <rect x="760" y="275" width="320" height="110" rx="12" fill="#f5f0ff" stroke="#a58be0"/>
+  <text x="778" y="303" font-size="15" font-weight="700" fill="#6639ba">SQLite — davaktiv.db</text>
+  <text x="778" y="331" font-size="13" fill="#1f2328">users · employees</text>
+  <text x="778" y="353" font-size="13" fill="#1f2328">face_embeddings · attendance_logs</text>
+
+  <!-- Telegram -->
+  <rect x="760" y="410" width="150" height="120" rx="12" fill="#eaf8fb" stroke="#5bb6cf"/>
+  <text x="835" y="458" font-size="15" font-weight="700" fill="#0a6c82" text-anchor="middle">Telegram</text>
+  <text x="835" y="482" font-size="12" fill="#1f2328" text-anchor="middle">kanalga xabar</text>
+  <text x="835" y="500" font-size="12" fill="#57606a" text-anchor="middle">(yuz rasmi bilan)</text>
+
+  <!-- Gemini -->
+  <rect x="930" y="410" width="150" height="120" rx="12" fill="#fdeef3" stroke="#e07aa0"/>
+  <text x="1005" y="458" font-size="15" font-weight="700" fill="#bf3989" text-anchor="middle">Gemini</text>
+  <text x="1005" y="482" font-size="12" fill="#1f2328" text-anchor="middle">AI agent</text>
+  <text x="1005" y="500" font-size="12" fill="#57606a" text-anchor="middle">savol-javob</text>
+
+  <!-- Arrows -->
+  <path d="M240 205 H292 V255 H353" fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M240 335 H292 V255" fill="none" stroke="#57606a" stroke-width="2"/>
+  <text x="270" y="152" font-size="12" fill="#57606a" text-anchor="middle">video oqim</text>
+
+  <path d="M665 182 H758" fill="none" stroke="#57606a" stroke-width="2" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <text x="711" y="172" font-size="12" fill="#57606a" text-anchor="middle">REST · WS</text>
+
+  <path d="M665 462 H700 V350 H758" fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="706" y="410" font-size="12" fill="#57606a">yozish</text>
+
+  <path d="M665 482 H758" fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+
+  <path d="M510 530 V566 H1005 V532" fill="none" stroke="#57606a" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+  <text x="760" y="584" font-size="12" fill="#57606a" text-anchor="middle">AI agent so'rovi (api/agent.py)</text>
+</svg>
