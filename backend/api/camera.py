@@ -251,6 +251,8 @@ def _send_telegram_known(employee_id, name, position, direction, face_b64="", co
 
 
 _last_unknown_tg = {}
+_last_unknown_tg_time = 0.0
+_unknown_tg_lock = threading.Lock()
 
 
 def _send_telegram_unknown(direction, face_b64="", confidence=0.0, camera_id=None):
@@ -259,10 +261,12 @@ def _send_telegram_unknown(direction, face_b64="", confidence=0.0, camera_id=Non
     if not token or not chat_id:
         return
     import time as _t
-    now = _t.time()
-    if now - _last_unknown_tg.get(direction, 0) < LOG_COOLDOWN_SEC:
-        return
-    _last_unknown_tg[direction] = now
+    global _last_unknown_tg_time
+    with _unknown_tg_lock:                       # begonalar xabari ketma-ket, tashlab yuborilmaydi
+        wait = 1.5 - (_t.time() - _last_unknown_tg_time)
+        if wait > 0:
+            _t.sleep(wait)
+        _last_unknown_tg_time = _t.time()
     try:
         L = bot_lang()
         action = tr("tg_arrived", L) if direction == "entry" else tr("tg_left", L)
