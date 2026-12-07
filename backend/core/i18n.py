@@ -13,6 +13,8 @@ MSG = {
     "unknown_person": {"uz": "Noma'lum shaxs", "ru": "Неизвестное лицо", "en": "Unknown person"},
     "tg_arrived": {"uz": "ishga KELDI", "ru": "ПРИШЁЛ на работу", "en": "ARRIVED at work"},
     "tg_left": {"uz": "ishdan KETDI", "ru": "УШЁЛ с работы", "en": "LEFT work"},
+    "tg_arrived_unknown": {"uz": "tashkilotga KELDI", "ru": "ПРИШЁЛ в организацию", "en": "ARRIVED at the organization"},
+    "tg_left_unknown": {"uz": "tashkilotdan KETDI", "ru": "УШЁЛ из организации", "en": "LEFT the organization"},
     "tg_short_arrived": {"uz": "KELDI", "ru": "ПРИШЁЛ", "en": "ARRIVED"},
     "tg_short_left": {"uz": "KETDI", "ru": "УШЁЛ", "en": "LEFT"},
     "tg_org": {"uz": "Tashkilot", "ru": "Организация", "en": "Organization"},

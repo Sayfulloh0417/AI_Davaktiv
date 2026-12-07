@@ -269,12 +269,11 @@ def _send_telegram_unknown(direction, face_b64="", confidence=0.0, camera_id=Non
         _last_unknown_tg_time = _t.time()
     try:
         L = bot_lang()
-        action = tr("tg_arrived", L) if direction == "entry" else tr("tg_left", L)
+        action = tr("tg_arrived_unknown", L) if direction == "entry" else tr("tg_left_unknown", L)
         msg = (
-            f"🚫 <b>{tr('unknown', L)}</b> {action}\n"
+            f"🚫 <b>{tr('unknown_person', L)}</b> {action}\n"
             f"🏢 {tr('tg_org', L)}: {ORG_NAME}\n"
-            f"🕐 {tr('tg_time', L)}: {datetime.now().strftime('%H:%M')}\n"
-            f"🎯 {tr('tg_accuracy', L)}: {confidence * 100:.1f}%"
+            f"🕐 {tr('tg_time', L)}: {datetime.now().strftime('%H:%M')}"
         )
         photo = base64.b64decode(face_b64) if face_b64 else b""
         if photo:
@@ -386,7 +385,7 @@ def _save_and_notify(employee_id, name, position, confidence, camera_id, directi
                     action += " (kechikdi)"
                 message = f"{emoji} {name} {action}"
             else:
-                message = "🚫 Noma'lum shaxs " + ("KELDI" if direction == "entry" else "KETDI")
+                message = "🚫 Noma'lum shaxs " + ("tashkilotga KELDI" if direction == "entry" else "tashkilotdan KETDI")
 
             _notify_frontend({
                 "type": "attendance",
