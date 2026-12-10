@@ -1,8 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 
-const API_URL =
-  (typeof process !== "undefined" && process.env && process.env.REACT_APP_API_URL) ||
-  "http://localhost:8000";
+import { API_URL } from "../config";
 
 const SUGGESTIONS = [
   "Bugun nechta xodim keldi?",
@@ -207,7 +205,7 @@ export default function AgentWidget() {
         const data = await res.json();
         reply = data.reply || "Javob bo'sh keldi.";
       } catch (e) {
-        reply = "Serverga ulanib bo'lmadi. Backend (localhost:8000) ishga tushganini tekshiring.";
+        reply = "Serverga ulanib bo'lmadi. Internet aloqasini yoki server holatini tekshiring.";
       }
       setMessages((m) => [...m, { role: "bot", text: reply }]);
       setLoading(false);
