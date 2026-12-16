@@ -21,6 +21,15 @@ class Employee(Base):
 
     embeddings = relationship("FaceEmbedding", back_populates="employee", cascade="all, delete-orphan")
 
+    @property
+    def embeddings_count(self) -> int:
+        return len(self.embeddings)
+
+    @property
+    def quality_score(self):
+        scores = [e.quality_score for e in self.embeddings if e.quality_score is not None]
+        return round(sum(scores) / len(scores), 3) if scores else None
+
 
 class FaceEmbedding(Base):
     __tablename__ = "face_embeddings"
