@@ -28,6 +28,10 @@ class EmployeeOut(EmployeeIn):
     photo_path: Optional[str] = None
     face_update_required: bool = True
     is_active: bool = True
+    face_updated_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    embeddings_count: int = 0
+    quality_score: Optional[float] = None
 
     class Config:
         from_attributes = True
