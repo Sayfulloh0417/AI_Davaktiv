@@ -74,11 +74,12 @@ main() {
   fi
 
   # ── Yangi frontend (3001) ────────────────────────────────────────────────
-  if has '^frontend-new/'; then
+  if has '^frontend-new/' || has '^deploy/'; then
     echo "$(ts) frontend-new qurilmoqda"
     if (cd frontend-new && npm install --no-audit --no-fund -s \
         && NODE_OPTIONS=--max-old-space-size=2048 npx vite build --outDir dist-new --emptyOutDir >/dev/null); then
       rm -rf frontend-new/dist && mv frontend-new/dist-new frontend-new/dist
+      rm -rf frontend/build && cp -r frontend-new/dist frontend/build
       echo "$(ts) frontend-new tayyor"
     else
       echo "$(ts) frontend-new build xato (eski dist saqlandi)"
