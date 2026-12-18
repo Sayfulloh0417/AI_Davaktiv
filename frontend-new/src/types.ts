@@ -98,13 +98,24 @@ export interface AgentAction {
   action: 'add_employee' | 'update_employee' | 'delete_employee';
   summary: string;
   status: 'pending' | 'done' | 'cancelled' | 'failed' | 'expired';
-  result?: { employee_id?: number; full_name?: string; error?: string } | null;
+  payload?: {
+    full_name?: string;
+    position?: string;
+    department?: string;
+    employee_id_number?: string;
+    phone?: string;
+    expected_arrival_time?: string;
+    expected_departure_time?: string;
+    employee_id?: number;
+  };
+  result?: { employee_id?: number; full_name?: string; error?: string; photo?: boolean } | null;
 }
 
 export interface AgentFile {
   name: string;
   url: string;
   title: string;
+  csvContent?: string;
 }
 
 export interface AgentServerMessage {
@@ -115,7 +126,16 @@ export interface AgentServerMessage {
   actions?: AgentAction[];
   files?: AgentFile[];
   error?: boolean;
+  stopped?: boolean;
   done_action?: { id: number; action: string; employee_id: number; full_name: string };
+}
+
+export interface AgentConversationSummary {
+  id: number;
+  title: string;
+  current: boolean;
+  messages: number;
+  updated_at: string | null;
 }
 
 export interface AgentConversation {
@@ -125,10 +145,17 @@ export interface AgentConversation {
   can_write: boolean;
 }
 
-export interface AgentMessage {
-  id: string;
-  role: 'user' | 'assistant';
+export interface EmployeeInput {
+  full_name: string;
+  employee_id_number: string;
+  position: string;
+  department: string;
+  phone: string;
+  expected_arrival_time: string;
+  expected_departure_time: string;
+}
+
+export interface AppNotice {
   text: string;
-  timestamp: string;
-  error?: boolean;
+  ok: boolean;
 }

@@ -10,6 +10,7 @@ class Employee(Base):
     full_name = Column(String(200), nullable=False)
     employee_id_number = Column(String(50), unique=True, nullable=True)
     position = Column(String(100), nullable=True)
+    department = Column(String(120), nullable=True)
     phone = Column(String(20), nullable=True)
     expected_arrival_time = Column(String(5), nullable=True, default="09:00")
     expected_departure_time = Column(String(5), nullable=True, default="18:00")

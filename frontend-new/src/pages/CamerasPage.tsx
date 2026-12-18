@@ -1,17 +1,16 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { Play, UserPlus } from 'lucide-react';
 import { AttendanceLog, BackendConfig, CameraId, CameraInfo, Lang } from '../types';
-import { useT } from '../i18n';
-import { CameraCard } from '../components/CameraCard';
-import { StatusLabel } from '../components/StatusLabel';
+import { formatTimeShort, useT } from '../i18n';
+import { CameraFeed } from '../components/CameraFeed';
 
 interface CamerasPageProps {
   lang: Lang;
   config: BackendConfig;
   cameras: CameraInfo[];
-  logs: AttendanceLog[];
+  todayLogs: AttendanceLog[];
   onToggleSingleCamera: (camId: CameraId) => void;
-  onSimulatePass: (known: boolean, camId: CameraId) => void;
+  onSimulatePass: (known: boolean, cameraId?: CameraId) => void;
   onInspectLog: (log: AttendanceLog) => void;
 }
 
@@ -19,7 +18,7 @@ export const CamerasPage: React.FC<CamerasPageProps> = ({
   lang,
   config,
   cameras,
-  logs,
+  todayLogs,
   onToggleSingleCamera,
   onSimulatePass,
   onInspectLog,
@@ -27,79 +26,75 @@ export const CamerasPage: React.FC<CamerasPageProps> = ({
   const t = useT(lang);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="space-y-6"
-    >
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[#101D2D] dark:text-white">
-          {t('section_cameras')}
-        </h1>
-        <p className="mt-0.5 font-mono text-xs text-[#718096] dark:text-slate-400">
-          {cameras.filter((c) => c.running).length} / {cameras.length} {t('cam_connected')}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-[#5A6577] dark:text-slate-400">
+          Kirish va chiqish eshiklaridagi IP-kameralar (RTSP / WebSocket).
         </p>
+
+        {config.mode === 'demo' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onSimulatePass(true, 'cam_in')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E3E6EA] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-slate-50 dark:border-[#2A3342] dark:bg-[#141922] dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              <Play className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+              {t('btn_sim_known')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSimulatePass(false, 'cam_in')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E3E6EA] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-slate-50 dark:border-[#2A3342] dark:bg-[#141922] dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              <UserPlus className="h-3 w-3 text-red-600 dark:text-red-400" />
+              {t('btn_sim_unknown')}
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8 grid gap-6">
-          {cameras.map((cam) => {
-            const latestEvent = logs.find((l) => l.camera_id === cam.id) ?? null;
-            return (
-              <CameraCard
-                key={cam.id}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {cameras.map((cam) => {
+          const camLogs = todayLogs.filter((l) => l.camera_id === cam.id);
+          const latest = camLogs[0] ?? null;
+
+          return (
+            <div key={cam.id} className="space-y-3">
+              <CameraFeed
                 camera={cam}
                 config={config}
                 lang={lang}
-                latestEvent={latestEvent}
-                onToggleCamera={onToggleSingleCamera}
-                onSimulatePass={onSimulatePass}
+                latestEvent={latest}
+                onToggleCamera={() => onToggleSingleCamera(cam.id)}
+                onInspectLog={onInspectLog}
+                tall
               />
-            );
-          })}
-        </div>
 
-        {/* Live stream event log */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/80 bg-white/78 backdrop-blur-xl p-5 shadow-[0_4px_24px_rgba(16,29,45,0.05)] dark:border-[#16334A] dark:bg-[#0B1D2E]/78 h-fit">
-          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#16334A]">
-            <h3 className="font-display text-sm font-semibold text-[#101D2D] dark:text-white">
-              {t('view_raw_logs')}
-            </h3>
-            <span className="font-mono text-xs font-semibold text-[#00C995] tabular-nums">
-              {logs.length}
-            </span>
-          </div>
-          <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
-            {logs.slice(0, 14).map((log) => (
-              <button
-                key={log.id}
-                type="button"
-                onClick={() => onInspectLog(log)}
-                className="w-full text-left rounded-xl border border-slate-200/75 bg-[#F3F7FC]/70 p-3 hover:border-[#00C995]/50 hover:bg-white dark:border-[#16334A] dark:bg-[#061522] dark:hover:bg-[#081B2A] transition-all"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-[#101D2D] dark:text-white">
-                    {log.is_known ? log.employee_name : `${t('status_unknown')} #${log.id}`}
-                  </span>
-                  <span className="font-mono text-[11px] text-[#718096] dark:text-slate-400 tabular-nums shrink-0">
-                    {new Date(log.timestamp).toLocaleTimeString('en-GB')}
-                  </span>
+              <div className="grid grid-cols-3 divide-x divide-[#E3E6EA] rounded-lg border border-[#E3E6EA] bg-white text-xs dark:divide-[#232A36] dark:border-[#232A36] dark:bg-[#141922]">
+                <div className="px-4 py-3">
+                  <p className="text-[#5A6577] dark:text-slate-400">Bugungi aniqlashlar</p>
+                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-[#111827] dark:text-slate-100">
+                    {camLogs.length}
+                  </p>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono text-[11px] text-[#718096] dark:text-slate-400 tabular-nums">
-                    {log.camera_id} · {Math.round(log.confidence * 100)}%
-                  </span>
-                  <StatusLabel
-                    status={log.is_known ? log.status : 'unknown'}
-                    label={log.is_known ? t(`status_${log.status}`) : t('status_unknown')}
-                  />
+                <div className="px-4 py-3">
+                  <p className="text-[#5A6577] dark:text-slate-400">Oxirgi hodisa</p>
+                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-[#111827] dark:text-slate-100">
+                    {formatTimeShort(latest?.timestamp)}
+                  </p>
                 </div>
-              </button>
-            ))}
-          </div>
-        </div>
+                <div className="px-4 py-3">
+                  <p className="text-[#5A6577] dark:text-slate-400">RTSP manzil</p>
+                  <p className="mt-1 truncate font-mono text-[11px] text-[#374151] dark:text-slate-300" title={cam.rtsp_url}>
+                    {cam.rtsp_url.replace('rtsp://', '')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
-    </motion.div>
+    </div>
   );
 };

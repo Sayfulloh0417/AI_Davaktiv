@@ -1,35 +1,41 @@
 import {
   AgentConversation,
+  AgentConversationSummary,
   AgentServerMessage,
   AttendanceLog,
   AuthUser,
   BackendConfig,
   Employee,
+  EmployeeInput,
   Lang,
   UserRole,
 } from '../types';
 
-export const ORG_NAME = 'DavAktiv';
-
-export class ApiError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
 function authHeaders(token: string): Record<string, string> {
-  return { Authorization: `Bearer ${token}` };
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function errorFrom(res: Response, fallback: string): Promise<ApiError> {
-  const body = await res.json().catch(() => ({}));
-  let msg = fallback;
-  if (typeof body?.detail === 'string') msg = body.detail;
-  else if (Array.isArray(body?.detail) && body.detail[0]?.msg) msg = String(body.detail[0].msg);
-  else if (typeof body?.error === 'string') msg = body.error;
-  return new ApiError(msg, res.status);
+// Token eskirsa (401) App foydalanuvchini login sahifasiga qaytaradi
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
+}
+
+async function errorFrom(res: Response, fallback: string): Promise<Error> {
+  if (res.status === 401 && !res.url.includes('/api/auth/login')) {
+    unauthorizedHandler?.();
+  }
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === 'string') return new Error(body.detail);
+    if (Array.isArray(body?.detail) && body.detail[0]?.msg) {
+      return new Error(String(body.detail[0].msg));
+    }
+    if (typeof body?.error === 'string') return new Error(body.error);
+  } catch {
+    // ignore JSON error
+  }
+  return new Error(fallback);
 }
 
 function toRole(raw: unknown): UserRole {
@@ -39,8 +45,7 @@ function toRole(raw: unknown): UserRole {
   return 'admin';
 }
 
-// ── Autentifikatsiya ─────────────────────────────────────────────────────────
-
+// Auth endpoints matching AI_Davaktiv FastAPI backend
 export async function loginLiveBackend(
   apiUrl: string,
   email: string,
@@ -51,88 +56,70 @@ export async function loginLiveBackend(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
-  if (!res.ok) throw await errorFrom(res, 'Kirish amalga oshmadi');
+  if (!res.ok) throw await errorFrom(res, 'Email yoki parol noto‘g‘ri');
   const data = await res.json();
   return {
     id: 0,
     email,
     role: toRole(data.role),
-    token: data.access_token ?? '',
-    full_name: data.full_name ?? email,
+    token: String(data.access_token || ''),
+    full_name: data.full_name ? String(data.full_name) : email,
   };
 }
 
-// Backend super-adminni .env dagi SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD dan yaratadi.
 export async function setupSuperAdminLive(apiUrl: string): Promise<void> {
   const res = await fetch(`${apiUrl}/api/auth/setup-super-admin`, { method: 'POST' });
-  if (!res.ok) throw await errorFrom(res, 'Super-admin yaratib bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Super Admin yaratib bo‘lmadi');
 }
 
 export async function createAdminLive(
-  config: BackendConfig,
+  apiUrl: string,
   token: string,
-  email: string,
-  password: string,
-  role: UserRole
+  payload: { full_name: string; email: string; password: string; role: UserRole }
 ): Promise<void> {
-  const res = await fetch(`${config.apiUrl}/api/auth/create-admin`, {
+  const res = await fetch(`${apiUrl}/api/auth/create-admin`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-    body: JSON.stringify({
-      full_name: email.split('@')[0],
-      email,
-      password,
-      role: role === 'operator' ? 'operator' : 'admin',
-    }),
+    body: JSON.stringify(payload),
   });
-  if (!res.ok) throw await errorFrom(res, 'Admin yaratib bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Administrator qo‘shib bo‘lmadi');
 }
 
-// ── Xodimlar ─────────────────────────────────────────────────────────────────
-
-function mapEmployee(e: Record<string, unknown>, apiUrl: string, idx: number): Employee {
-  const photo = e.photo_path ? String(e.photo_path) : null;
-  return {
-    id: Number(e.id),
+// Employees CRUD
+export async function fetchLiveEmployees(apiUrl: string, token: string): Promise<Employee[]> {
+  const res = await fetch(`${apiUrl}/api/employees`, { headers: authHeaders(token) });
+  if (!res.ok) throw await errorFrom(res, 'Xodimlarni yuklab bo‘lmadi');
+  const rows = (await res.json()) as Record<string, unknown>[];
+  return rows.map((e, i) => ({
+    id: Number(e.id ?? i + 1),
     full_name: String(e.full_name ?? ''),
     employee_id_number: String(e.employee_id_number ?? ''),
     position: String(e.position ?? ''),
-    department: ORG_NAME,
+    department: String(e.department || 'Umumiy bo‘lim'),
     phone: String(e.phone ?? ''),
     expected_arrival_time: String(e.expected_arrival_time ?? '09:00'),
     expected_departure_time: String(e.expected_departure_time ?? '18:00'),
-    photo_path: photo ? (photo.startsWith('http') ? photo : `${apiUrl}${photo}`) : null,
+    photo_path: e.photo_path
+      ? String(e.photo_path).startsWith('http')
+        ? String(e.photo_path)
+        : `${apiUrl}${String(e.photo_path)}`
+      : null,
     face_updated_at: e.face_updated_at ? String(e.face_updated_at) : null,
     face_update_required: Boolean(e.face_update_required),
-    is_active: e.is_active !== false,
-    created_at: String(e.created_at ?? ''),
+    is_active: Boolean(e.is_active ?? true),
+    created_at: String(e.created_at ?? new Date().toISOString()),
     embeddings_count: Number(e.embeddings_count ?? 0),
     quality_score: Number(e.quality_score ?? 0),
-    avatar_seed: Number(e.id ?? idx + 1),
-  };
-}
-
-export async function fetchLiveEmployees(apiUrl: string, token: string): Promise<Employee[]> {
-  const res = await fetch(`${apiUrl}/api/employees`, { headers: authHeaders(token) });
-  if (!res.ok) throw await errorFrom(res, 'Xodimlarni yuklab bo\'lmadi');
-  const rows = (await res.json()) as Record<string, unknown>[];
-  return rows.map((e, i) => mapEmployee(e, apiUrl, i));
-}
-
-export interface EmployeeInput {
-  full_name: string;
-  employee_id_number: string;
-  position: string;
-  phone: string;
-  expected_arrival_time: string;
-  expected_departure_time: string;
+    avatar_seed: Number(e.id ?? i + 1),
+  }));
 }
 
 function employeeBody(d: EmployeeInput) {
   return JSON.stringify({
     full_name: d.full_name,
-    employee_id_number: d.employee_id_number.trim() || null, // bo'sh qiymat unique cheklovga tushmasin
+    employee_id_number: d.employee_id_number.trim() || null,
     position: d.position || null,
+    department: d.department.trim() || null,
     phone: d.phone || null,
     expected_arrival_time: d.expected_arrival_time || '09:00',
     expected_departure_time: d.expected_departure_time || '18:00',
@@ -149,7 +136,7 @@ export async function createEmployeeLive(
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
     body: employeeBody(data),
   });
-  if (!res.ok) throw await errorFrom(res, 'Xodimni saqlab bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Xodimni saqlab bo‘lmadi');
   return Number((await res.json()).id);
 }
 
@@ -164,7 +151,7 @@ export async function updateEmployeeLive(
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
     body: employeeBody(data),
   });
-  if (!res.ok) throw await errorFrom(res, 'Xodimni yangilab bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Xodimni yangilab bo‘lmadi');
 }
 
 export async function deleteEmployeeLive(apiUrl: string, token: string, id: number): Promise<void> {
@@ -172,10 +159,9 @@ export async function deleteEmployeeLive(apiUrl: string, token: string, id: numb
     method: 'DELETE',
     headers: authHeaders(token),
   });
-  if (!res.ok) throw await errorFrom(res, 'Xodimni o\'chirib bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Xodimni o‘chirib bo‘lmadi');
 }
 
-/** source: data URL (kameradan/fayldan) yoki http(s) manzil (begona rasmidan xodim qilishda). */
 export async function uploadEmployeePhoto(
   apiUrl: string,
   token: string,
@@ -191,11 +177,10 @@ export async function uploadEmployeePhoto(
     headers: authHeaders(token),
     body: form,
   });
-  if (!res.ok) throw await errorFrom(res, 'Rasmni saqlab bo\'lmadi (yuz topilmadi)');
+  if (!res.ok) throw await errorFrom(res, 'Rasmni saqlab bo‘lmadi');
 }
 
-// ── Davomat ──────────────────────────────────────────────────────────────────
-
+// Attendance logs
 export async function fetchLiveAttendance(
   apiUrl: string,
   token: string,
@@ -204,14 +189,15 @@ export async function fetchLiveAttendance(
 ): Promise<AttendanceLog[]> {
   const from = new Date();
   from.setDate(from.getDate() - daysBack);
-  const dateFrom = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`;
+  const dateFrom = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(
+    from.getDate()
+  ).padStart(2, '0')}`;
   const res = await fetch(`${apiUrl}/api/attendance?date_from=${dateFrom}&limit=3000`, {
     headers: authHeaders(token),
   });
-  if (!res.ok) throw await errorFrom(res, 'Jurnalni yuklab bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Jurnalni yuklab bo‘lmadi');
   const rows = (await res.json()) as Record<string, unknown>[];
   const idNumbers = new Map(employees.map((e) => [e.id, e.employee_id_number]));
-
   return rows.map((r, idx) => {
     const known = Boolean(r.is_known) && r.employee_id != null;
     const empId = r.employee_id != null ? Number(r.employee_id) : null;
@@ -237,7 +223,7 @@ export async function fetchLiveAttendance(
           : [0, 0, 0, 0],
       timestamp: String(r.timestamp ?? new Date().toISOString()),
       avatar_seed: Number(empId ?? 90 + idx),
-    } as AttendanceLog;
+    };
   });
 }
 
@@ -246,11 +232,10 @@ export async function clearLogsLive(apiUrl: string, token: string): Promise<void
     method: 'DELETE',
     headers: authHeaders(token),
   });
-  if (!res.ok) throw await errorFrom(res, 'Jurnalni tozalab bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Jurnalni tozalab bo‘lmadi');
 }
 
-// ── Kamera ───────────────────────────────────────────────────────────────────
-
+// Cameras
 export async function fetchCameraRunning(apiUrl: string): Promise<boolean | null> {
   try {
     const res = await fetch(`${apiUrl}/api/camera/status`);
@@ -266,14 +251,16 @@ export async function setCamerasLive(apiUrl: string, token: string, run: boolean
     method: 'POST',
     headers: authHeaders(token),
   });
-  if (!res.ok) throw await errorFrom(res, 'Kamerani boshqarib bo\'lmadi');
+  if (!res.ok) throw await errorFrom(res, 'Kamerani boshqarib bo‘lmadi');
 }
 
-// ── AI agent ─────────────────────────────────────────────────────────────────
-
-// ── AI agent (suhbat serverda saqlanadi) ───────────────────────────────────
-
-async function agentFetch<T>(config: BackendConfig, token: string, path: string, init: RequestInit = {}): Promise<T> {
+// AI Agent
+async function agentFetch<T>(
+  config: BackendConfig,
+  token: string,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
   const res = await fetch(`${config.apiUrl}/api/agent${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...authHeaders(token), ...(init.headers || {}) },
@@ -296,15 +283,89 @@ export function askAgentChat(
   message: string,
   lang: Lang
 ): Promise<{ reply: string; message: AgentServerMessage }> {
-  return agentFetch(config, token, '/chat', { method: 'POST', body: JSON.stringify({ message, lang }) });
+  return agentFetch(config, token, '/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, lang }),
+  });
 }
 
-export function confirmAgentAction(
+export async function confirmAgentAction(
+  config: BackendConfig,
+  token: string,
+  id: number,
+  photo?: File | null
+): Promise<{ ok: boolean; result: { employee_id: number; full_name: string }; message: AgentServerMessage }> {
+  // Yangi xodim uchun yuz rasmi majburiy: multipart/form-data bilan yuboriladi
+  const form = new FormData();
+  if (photo) form.append('photo', photo, photo.name || 'face.jpg');
+  const res = await fetch(`${config.apiUrl}/api/agent/actions/${id}/confirm`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: form,
+  });
+  if (!res.ok) throw await errorFrom(res, `Agent xatosi (${res.status})`);
+  return res.json();
+}
+
+export function stopAgent(config: BackendConfig, token: string): Promise<{ ok: boolean }> {
+  return agentFetch(config, token, '/stop', { method: 'POST' });
+}
+
+export async function listAgentConversations(
+  config: BackendConfig,
+  token: string
+): Promise<AgentConversationSummary[]> {
+  const data = await agentFetch<{ conversations: AgentConversationSummary[] }>(config, token, '/conversations');
+  return data.conversations;
+}
+
+export function openAgentConversation(
   config: BackendConfig,
   token: string,
   id: number
-): Promise<{ ok: boolean; result: { employee_id: number; full_name: string }; message: AgentServerMessage }> {
-  return agentFetch(config, token, `/actions/${id}/confirm`, { method: 'POST' });
+): Promise<AgentConversation> {
+  return agentFetch(config, token, `/conversations/${id}/open`, { method: 'POST' });
+}
+
+export function renameAgentConversation(
+  config: BackendConfig,
+  token: string,
+  id: number,
+  title: string
+): Promise<{ ok: boolean; title: string }> {
+  return agentFetch(config, token, `/conversations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  });
+}
+
+export function deleteAgentConversation(
+  config: BackendConfig,
+  token: string,
+  id: number
+): Promise<{ ok: boolean; was_current: boolean }> {
+  return agentFetch(config, token, `/conversations/${id}`, { method: 'DELETE' });
+}
+
+// Agent tayyorlagan Excel/CSV faylini token bilan yuklab olish
+export async function downloadAgentFile(
+  config: BackendConfig,
+  token: string,
+  url: string,
+  name: string
+): Promise<void> {
+  const full = url.startsWith('http') ? url : `${config.apiUrl}${url}`;
+  const res = await fetch(full, { headers: authHeaders(token) });
+  if (!res.ok) throw await errorFrom(res, 'Faylni yuklab bo‘lmadi');
+  const blob = await res.blob();
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 export function cancelAgentAction(
@@ -313,17 +374,4 @@ export function cancelAgentAction(
   id: number
 ): Promise<{ ok: boolean; message: AgentServerMessage }> {
   return agentFetch(config, token, `/actions/${id}/cancel`, { method: 'POST' });
-}
-
-export async function downloadAgentFile(config: BackendConfig, token: string, url: string, name: string): Promise<void> {
-  const res = await fetch(`${config.apiUrl}${url}`, { headers: authHeaders(token) });
-  if (!res.ok) throw await errorFrom(res, 'Faylni yuklab bo\'lmadi');
-  const blob = await res.blob();
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

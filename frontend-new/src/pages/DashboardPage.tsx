@@ -1,18 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import {
-  Users,
+  ArrowRight,
+  Play,
+  UserPlus,
   UserCheck,
   Clock,
   UserX,
   ShieldAlert,
-  ArrowUpRight,
-  Calendar,
-  Activity,
+  Timer,
 } from 'lucide-react';
 import {
   AttendanceLog,
-  AuthUser,
   BackendConfig,
   CameraId,
   CameraInfo,
@@ -21,20 +19,18 @@ import {
   NavTab,
   TodayEmployeeRow,
 } from '../types';
-import { useT } from '../i18n';
-import { buildAnalytics, buildDashboardSeries } from '../lib/analytics';
-import { StatCard } from '../components/StatCard';
-import { ChartCard, TimeRangeFilter, AnalyticsPoint } from '../components/ChartCard';
-import { CameraCard } from '../components/CameraCard';
-import { EmployeeTable } from '../components/EmployeeTable';
-import { ActivityFeed } from '../components/ActivityFeed';
+import { formatDateLong, formatTimeShort, useT } from '../i18n';
+import { buildSeries, computeAverageArrival } from '../lib/analytics';
+import { AttendanceChart } from '../components/AttendanceChart';
+import { CameraFeed } from '../components/CameraFeed';
+import { Avatar } from '../components/Avatar';
+import { StatusText } from '../components/StatusText';
 
 interface DashboardPageProps {
   lang: Lang;
-  user: AuthUser;
   config: BackendConfig;
   employees: Employee[];
-  logs: AttendanceLog[];
+  todayLogs: AttendanceLog[];
   allLogs: AttendanceLog[];
   todayRows: TodayEmployeeRow[];
   cameras: CameraInfo[];
@@ -43,16 +39,17 @@ interface DashboardPageProps {
   onEditEmployee: (emp: Employee) => void;
   onToggleSingleCamera: (camId: CameraId) => void;
   onSimulatePass: (known: boolean, cameraId?: CameraId) => void;
-  onEnrollUnknown: (log: AttendanceLog) => void;
   onNavigate: (tab: NavTab) => void;
 }
 
+const SURFACE =
+  'rounded-xl border border-indigo-200/70 bg-white/80 shadow-[0_8px_30px_-18px_rgba(79,70,229,0.22)] backdrop-blur-lg dark:border-indigo-400/20 dark:bg-[#10182C]/78 dark:shadow-[0_10px_30px_-18px_rgba(0,0,0,0.65)]';
+
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   lang,
-  user,
   config,
   employees,
-  logs,
+  todayLogs,
   allLogs,
   todayRows,
   cameras,
@@ -61,375 +58,449 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onEditEmployee,
   onToggleSingleCamera,
   onSimulatePass,
-  onEnrollUnknown,
   onNavigate,
 }) => {
   const t = useT(lang);
+  const [range, setRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'on_time' | 'late' | 'absent' | 'unknown'
   >('all');
 
-  const displayName = useMemo(() => {
-    const raw = user.email.split('@')[0] || 'Admin';
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
-  }, [user.email]);
+  const stats = useMemo(() => {
+    const total = employees.filter((e) => e.is_active).length;
+    const onTime = todayRows.filter((r) => r.day_status === 'on_time').length;
+    const late = todayRows.filter((r) => r.day_status === 'late').length;
+    const absent = todayRows.filter((r) => r.day_status === 'absent').length;
+    const present = onTime + late;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    const unknown = todayLogs.filter((l) => !l.is_known).length;
+    const avgArrival = computeAverageArrival(todayRows);
+    return { total, onTime, late, absent, present, rate, unknown, avgArrival };
+  }, [employees, todayRows, todayLogs]);
 
-  const dateInfo = useMemo(() => {
-    const now = new Date();
-    const locale = lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-US' : 'uz-UZ';
-    const formattedDate = now.toLocaleDateString(locale, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    const weekday = now.toLocaleDateString(locale, { weekday: 'long' });
-    return { formattedDate, weekday };
-  }, [lang]);
-
-  const metrics = useMemo(() => {
-    const activeCount = employees.filter((e) => e.is_active).length;
-    const onTimeCount = todayRows.filter((r) => r.day_status === 'on_time').length;
-    const lateCount = todayRows.filter((r) => r.day_status === 'late').length;
-    const absentCount = todayRows.filter((r) => r.day_status === 'absent').length;
-    const presentCount = onTimeCount + lateCount;
-    const attendanceRate = activeCount
-      ? Math.round((presentCount / activeCount) * 100)
-      : 0;
-    const unknownCount = logs.filter((l) => !l.is_known).length;
-
-    // Average arrival time calculation
-    const arrivalMinutes: number[] = [];
-    todayRows.forEach((row) => {
-      if (row.first_in) {
-        const d = new Date(row.first_in.timestamp);
-        arrivalMinutes.push(d.getHours() * 60 + d.getMinutes());
-      }
-    });
-    const avgMin = arrivalMinutes.length
-      ? Math.round(arrivalMinutes.reduce((a, b) => a + b, 0) / arrivalMinutes.length)
-      : 9 * 60 + 4;
-    const avgTime = `${String(Math.floor(avgMin / 60)).padStart(2, '0')}:${String(
-      avgMin % 60
-    ).padStart(2, '0')}`;
-
-    return {
-      activeCount,
-      onTimeCount,
-      lateCount,
-      absentCount,
-      presentCount,
-      attendanceRate,
-      unknownCount,
-      avgTime,
-    };
-  }, [employees, todayRows, logs]);
-
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const { analyticsByRange } = useMemo(
-    () => buildAnalytics({ logs: allLogs, employees, todayRows, lang, fromDate: todayKey, toDate: todayKey }),
-    [allLogs, employees, todayRows, lang, todayKey]
+  const series = useMemo(
+    () => buildSeries(allLogs, employees, range, lang),
+    [allLogs, employees, range, lang]
   );
-  const series = useMemo(() => buildDashboardSeries(allLogs, employees), [allLogs, employees]);
 
-  const monthlyBars = series.weeks.map((w) => w.value);
-  const monthLabels = series.weeks.map((w) => w.label);
+  const recentEvents = useMemo(() => todayLogs.slice(0, 7), [todayLogs]);
 
-  const latestByCamera = useMemo(() => {
-    return {
-      cam_in: logs.find((l) => l.camera_id === 'cam_in') ?? null,
-      cam_out: logs.find((l) => l.camera_id === 'cam_out') ?? null,
-    };
-  }, [logs]);
+  const latestByCam = useMemo(() => {
+    const camIn = todayLogs.find((l) => l.camera_id === 'cam_in') ?? null;
+    const camOut = todayLogs.find((l) => l.camera_id === 'cam_out') ?? null;
+    return { cam_in: camIn, cam_out: camOut };
+  }, [todayLogs]);
 
-  const pctOnTime = metrics.activeCount
-    ? Math.round((metrics.onTimeCount / metrics.activeCount) * 100)
-    : 0;
-  const pctLate = metrics.activeCount
-    ? Math.round((metrics.lateCount / metrics.activeCount) * 100)
-    : 0;
-  const pctAbsent = metrics.activeCount
-    ? Math.round((metrics.absentCount / metrics.activeCount) * 100)
-    : 0;
+  const filteredRoster = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return todayRows.filter((row) => {
+      if (statusFilter === 'on_time' && row.day_status !== 'on_time') return false;
+      if (statusFilter === 'late' && row.day_status !== 'late') return false;
+      if (statusFilter === 'absent' && row.day_status !== 'absent') return false;
+      if (!q) return true;
+      return (
+        row.employee.full_name.toLowerCase().includes(q) ||
+        row.employee.position.toLowerCase().includes(q) ||
+        row.employee.department.toLowerCase().includes(q) ||
+        row.employee.employee_id_number.toLowerCase().includes(q)
+      );
+    });
+  }, [todayRows, statusFilter, globalSearch]);
+
+  const unknownTodayLogs = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return todayLogs.filter((l) => {
+      if (l.is_known) return false;
+      if (!q) return true;
+      return l.camera_id.toLowerCase().includes(q);
+    });
+  }, [todayLogs, globalSearch]);
+
+  const todayLabel = useMemo(() => formatDateLong(new Date(), lang), [lang]);
+
+  const kpiCards = [
+    {
+      label: t('kpi_present'),
+      value: String(stats.present),
+      meta: `/ ${stats.total} · ${stats.rate}%`,
+      icon: UserCheck,
+      tone: 'text-teal-700 dark:text-teal-300',
+      iconBg: 'bg-gradient-to-br from-teal-500/20 to-emerald-500/20 text-teal-700 dark:text-teal-300',
+      cardTint: 'from-teal-50/70 to-white/80 dark:from-teal-950/35 dark:to-[#10182C]/80',
+    },
+    {
+      label: t('kpi_late'),
+      value: String(stats.late),
+      meta: t('status_late').toLowerCase(),
+      icon: Clock,
+      tone: 'text-amber-700 dark:text-amber-300',
+      iconBg: 'bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-700 dark:text-amber-300',
+      cardTint: 'from-amber-50/70 to-white/80 dark:from-amber-950/30 dark:to-[#10182C]/80',
+    },
+    {
+      label: t('kpi_absent'),
+      value: String(stats.absent),
+      meta: `${t('kpi_total').toLowerCase()}: ${stats.total}`,
+      icon: UserX,
+      tone: 'text-indigo-700 dark:text-indigo-300',
+      iconBg: 'bg-gradient-to-br from-indigo-500/20 to-blue-500/20 text-indigo-700 dark:text-indigo-300',
+      cardTint: 'from-indigo-50/70 to-white/80 dark:from-indigo-950/35 dark:to-[#10182C]/80',
+    },
+    {
+      label: t('kpi_unknown'),
+      value: String(stats.unknown),
+      meta: 'bugun',
+      icon: ShieldAlert,
+      tone: 'text-rose-700 dark:text-rose-300',
+      iconBg: 'bg-gradient-to-br from-rose-500/20 to-pink-500/20 text-rose-700 dark:text-rose-300',
+      cardTint: 'from-rose-50/70 to-white/80 dark:from-rose-950/30 dark:to-[#10182C]/80',
+    },
+    {
+      label: t('kpi_avg_arrival'),
+      value: stats.avgArrival,
+      meta: '09:00',
+      icon: Timer,
+      tone: 'text-sky-700 dark:text-sky-300',
+      iconBg: 'bg-gradient-to-br from-sky-500/20 to-violet-500/20 text-sky-700 dark:text-sky-300',
+      cardTint: 'from-sky-50/70 to-white/80 dark:from-sky-950/35 dark:to-[#10182C]/80',
+      mono: true,
+    },
+  ];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className="space-y-6"
-    >
-      {/* 1. Welcome Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#123047] bg-gradient-to-r from-[#061522] via-[#081B2A] to-[#0B2231] p-6 sm:p-7 text-white shadow-[0_12px_36px_rgba(6,21,34,0.18)]">
-        {/* Subtle AI Security Camera / Optical Grid Artwork */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div
-            className="absolute -right-12 -top-16 h-64 w-64 rounded-full blur-[70px]"
-            style={{ background: 'rgba(0, 201, 149, 0.22)' }}
-          />
-          <svg
-            viewBox="0 0 420 200"
-            className="absolute right-4 top-0 h-full w-auto opacity-20"
-          >
-            <circle cx="310" cy="100" r="82" fill="none" stroke="#00F0B5" strokeWidth="1" strokeDasharray="4 4" />
-            <circle cx="310" cy="100" r="56" fill="none" stroke="#00C995" strokeWidth="1.2" />
-            <circle cx="310" cy="100" r="26" fill="rgba(0,201,149,0.15)" stroke="#00F0B5" strokeWidth="1.4" />
-            <path d="M235 100 L385 100 M310 25 L310 175" stroke="#00C995" strokeWidth="0.8" />
-            <rect x="260" y="54" width="100" height="92" rx="10" fill="none" stroke="#00F0B5" strokeWidth="1" />
-          </svg>
-        </div>
+    <div className="space-y-5">
+      {/* Date line + Demo simulation toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] font-medium text-indigo-900/70 dark:text-sky-200/80">
+          {todayLabel}
+        </p>
 
-        <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-[#00F0B5]">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00F0B5] opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#00C995]" />
-              </span>
-              <span>{config.mode === 'demo' ? t('status_demo_ws') : t('status_live_ws')}</span>
-            </div>
-
-            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              {t('welcome_greeting')}, {displayName}!
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-xs sm:text-sm text-slate-300">
-              {t('welcome_subtitle')}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-3 rounded-xl border border-[#163A54] bg-[#0B2231]/80 px-4 py-2.5 backdrop-blur-md">
-              <Calendar className="h-4 w-4 text-[#00F0B5]" />
-              <div>
-                <p className="text-xs font-semibold text-white capitalize">
-                  {dateInfo.weekday}
-                </p>
-                <p className="font-mono text-[11px] text-slate-300 tabular-nums">
-                  {dateInfo.formattedDate}
-                </p>
-              </div>
-            </div>
-
+        {config.mode === 'demo' && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onNavigate('cameras')}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#00C995] to-[#00BFA6] px-4 py-2.5 text-xs font-semibold text-[#061522] shadow-[0_4px_20px_rgba(0,201,149,0.3)] hover:brightness-110 transition-all whitespace-nowrap"
+              onClick={() => onSimulatePass(true, 'cam_in')}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-indigo-200/80 bg-white/85 px-3 text-xs font-semibold text-indigo-700 backdrop-blur-sm transition-colors hover:bg-indigo-50 dark:border-indigo-400/25 dark:bg-[#131D35]/85 dark:text-sky-200 dark:hover:bg-indigo-500/20"
             >
-              <Activity className="h-4 w-4" />
-              <span>{t('nav_cameras')}</span>
+              <Play className="h-3 w-3" />
+              {t('btn_sim_known')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSimulatePass(false, 'cam_in')}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200/85 bg-white/85 px-3 text-xs font-semibold text-rose-700 backdrop-blur-sm transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:bg-[#131D35]/85 dark:text-rose-300 dark:hover:bg-rose-500/20"
+            >
+              <UserPlus className="h-3 w-3" />
+              {t('btn_sim_unknown')}
             </button>
           </div>
-        </div>
-      </section>
+        )}
+      </div>
 
-      {/* 2. Five KPI Statistics Cards */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard
-          label={t('kpi_total_employees')}
-          value={metrics.activeCount}
-          sub={`${metrics.activeCount} ${t('kpi_active_suffix')}`}
-          trendPct="+100%"
-          sparkPoints={series.spark.active}
-          accent="emerald"
-          active={statusFilter === 'all'}
-          icon={Users}
-          onClick={() => setStatusFilter('all')}
-        />
-        <StatCard
-          label={t('kpi_on_time')}
-          value={metrics.onTimeCount}
-          sub={`${pctOnTime}% ${t('kpi_today_pct')}`}
-          trendPct={`+${pctOnTime}%`}
-          sparkPoints={series.spark.onTime}
-          accent="success"
-          active={statusFilter === 'on_time'}
-          icon={UserCheck}
-          onClick={() => setStatusFilter('on_time')}
-        />
-        <StatCard
-          label={t('kpi_late')}
-          value={metrics.lateCount}
-          sub={`${pctLate}% ${t('kpi_today_pct')}`}
-          trendPct={`${pctLate}%`}
-          sparkPoints={series.spark.late}
-          accent="warning"
-          active={statusFilter === 'late'}
-          icon={Clock}
-          onClick={() => setStatusFilter('late')}
-        />
-        <StatCard
-          label={t('kpi_absent')}
-          value={metrics.absentCount}
-          sub={t('kpi_no_entry')}
-          trendPct={`${pctAbsent}%`}
-          sparkPoints={series.spark.absent}
-          accent="neutral"
-          active={statusFilter === 'absent'}
-          icon={UserX}
-          onClick={() => setStatusFilter('absent')}
-        />
-        <StatCard
-          label={t('kpi_unknown')}
-          value={metrics.unknownCount}
-          sub={t('kpi_unverified')}
-          trendPct={metrics.unknownCount > 0 ? `! ${metrics.unknownCount}` : '0'}
-          sparkPoints={series.spark.unknown}
-          accent="danger"
-          active={statusFilter === 'unknown'}
-          icon={ShieldAlert}
-          onClick={() => setStatusFilter('unknown')}
-        />
-      </section>
-
-      {/* 3. Attendance Analytics + Reports Summary Widget */}
-      <section className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <ChartCard
-            title={t('analytics_title')}
-            subtitle={t('rep_weekly_chart')}
-            lang={lang}
-            dataByRange={analyticsByRange}
-          />
-        </div>
-
-        {/* Reports Widget */}
-        <div className="lg:col-span-4 flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white/78 backdrop-blur-xl p-5 shadow-[0_4px_24px_rgba(16,29,45,0.05)] dark:border-[#16334A] dark:bg-[#0B1D2E]/78">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#16334A]">
-              <h3 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-                {t('reports_widget_title')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate('reports')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#00C995] hover:text-[#00BFA6] whitespace-nowrap"
-              >
-                <span>{t('nav_reports')}</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-slate-200/80 bg-[#F3F7FC] p-3.5 dark:border-[#16334A] dark:bg-[#061522]">
-                <p className="text-[11px] font-medium text-[#718096] dark:text-slate-400">
-                  {t('reports_total_att')}
+      {/* Rich Colorful Tinted KPI Grid */}
+      <section aria-label="Asosiy ko‘rsatkichlar" className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className={`rounded-xl border border-indigo-200/65 bg-gradient-to-br p-4 shadow-[0_6px_22px_-16px_rgba(79,70,229,0.28)] backdrop-blur-lg dark:border-indigo-400/20 ${card.cardTint}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {card.label}
                 </p>
-                <p className="mt-1 font-display text-xl font-bold text-[#101D2D] dark:text-white tabular-nums">
-                  {metrics.presentCount}/{metrics.activeCount}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200/80 bg-[#F3F7FC] p-3.5 dark:border-[#16334A] dark:bg-[#061522]">
-                <p className="text-[11px] font-medium text-[#718096] dark:text-slate-400">
-                  {t('reports_avg_arrival')}
-                </p>
-                <p className="mt-1 font-mono text-xl font-bold text-[#00C995] tabular-nums">
-                  {metrics.avgTime}
-                </p>
-              </div>
-            </div>
-
-            {/* Attendance Percentage Progress */}
-            <div className="mt-4 rounded-xl border border-slate-200/80 bg-[#F3F7FC] p-3.5 dark:border-[#16334A] dark:bg-[#061522]">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="font-medium text-[#718096] dark:text-slate-400">
-                  {t('reports_att_rate')}
-                </span>
-                <span className="font-mono font-bold text-[#101D2D] dark:text-[#00F0B5] tabular-nums">
-                  {metrics.attendanceRate}%
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#0B2231]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#00C995] to-[#00F0B5] transition-all duration-500"
-                  style={{ width: `${metrics.attendanceRate}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Monthly Attendance Mini Bar Chart */}
-          <div className="mt-5">
-            <p className="mb-3 text-xs font-medium text-[#718096] dark:text-slate-400">
-              {t('reports_monthly_chart')}
-            </p>
-            <div className="grid grid-cols-6 items-end gap-2 h-24 pt-2 border-b border-slate-200/80 dark:border-[#16334A]">
-              {monthlyBars.map((val, idx) => (
-                <div key={monthLabels[idx]} className="flex flex-col items-center gap-1.5">
-                  <div className="w-full max-w-[26px] rounded-t-md bg-slate-100 dark:bg-[#061522] h-16 flex items-end overflow-hidden">
-                    <div
-                      className={`w-full rounded-t-md transition-all duration-500 ${
-                        idx === monthlyBars.length - 1
-                          ? 'bg-gradient-to-t from-[#00C995] to-[#00F0B5]'
-                          : 'bg-[#081B2A]/80 dark:bg-[#00C995]/40'
-                      }`}
-                      style={{ height: `${Math.max(15, val * 0.64)}px` }}
-                    />
-                  </div>
-                  <span className="font-mono text-[10px] text-[#718096]">
-                    {monthLabels[idx]}
-                  </span>
+                <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${card.iconBg}`}>
+                  <Icon className="h-3.5 w-3.5" />
                 </div>
+              </div>
+              <div className="mt-2.5 flex items-baseline gap-2">
+                <span
+                  className={`${
+                    card.mono ? 'font-mono text-xl font-semibold' : 'font-display text-2xl font-bold'
+                  } tabular-nums ${card.tone}`}
+                >
+                  {card.value}
+                </span>
+                <span className="truncate font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  {card.meta}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Main Analytics + Live Event Feed */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <section className={`${SURFACE} p-5 xl:col-span-8`}>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-[15px] font-bold text-slate-900 dark:text-white">
+                {t('chart_title')}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {t('chart_subtitle')}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border border-indigo-200/75 bg-indigo-50/50 p-0.5 dark:border-indigo-500/25 dark:bg-[#131D35]">
+              {(['daily', 'weekly', 'monthly'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRange(r)}
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    range === r
+                      ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {r === 'daily'
+                    ? t('range_daily')
+                    : r === 'weekly'
+                      ? t('range_weekly')
+                      : t('range_monthly')}
+                </button>
               ))}
             </div>
           </div>
-        </div>
-      </section>
+          <AttendanceChart points={series} lang={lang} height={215} />
+        </section>
 
-      {/* 4. Live Camera Monitoring (2 Large Cards) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-            {t('section_cameras')}
-          </h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('cameras')}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#00C995] hover:text-[#00BFA6] whitespace-nowrap"
-          >
-            <span>{t('nav_cameras')}</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <section className={`${SURFACE} flex flex-col xl:col-span-4`}>
+          <div className="flex items-center justify-between border-b border-indigo-100/90 px-5 py-3.5 dark:border-indigo-500/15">
+            <h2 className="font-display text-[15px] font-bold text-slate-900 dark:text-white">
+              {t('recent_activity')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('attendance')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-sky-300"
+            >
+              {t('view_all')}
+              <ArrowRight className="h-3 w-3" />
+            </button>
+          </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          {cameras.map((cam) => (
-            <CameraCard
-              key={cam.id}
-              camera={cam}
-              config={config}
-              lang={lang}
-              latestEvent={latestByCamera[cam.id]}
-              onToggleCamera={onToggleSingleCamera}
-              onSimulatePass={onSimulatePass}
-            />
-          ))}
-        </div>
-      </section>
+          <div className="flex-1 divide-y divide-indigo-100/70 dark:divide-indigo-500/15">
+            {recentEvents.length === 0 ? (
+              <p className="px-5 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                {t('empty_logs')}
+              </p>
+            ) : (
+              recentEvents.map((log) => (
+                <button
+                  key={log.id}
+                  type="button"
+                  onClick={() => onInspectLog(log)}
+                  className="flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-indigo-50/60 dark:hover:bg-indigo-500/10"
+                >
+                  <Avatar
+                    src={log.snapshot_path}
+                    name={log.employee_name || '?'}
+                    size="sm"
+                    isUnknown={!log.is_known}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                      {log.is_known && log.employee_name
+                        ? log.employee_name
+                        : t('status_unknown')}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {log.direction === 'IN' ? t('dir_in') : t('dir_out')} ·{' '}
+                      {log.is_known
+                        ? log.status === 'late'
+                          ? t('status_late')
+                          : t('status_on_time')
+                        : `${Math.round(log.confidence * 100)}%`}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-indigo-700/80 dark:text-sky-300/80">
+                    {formatTimeShort(log.timestamp)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
 
-      {/* 5. Employee Table + Recent Events */}
-      <section className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <EmployeeTable
+      {/* Camera Monitoring Row */}
+      <section aria-label="Kameralar" className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {cameras.map((cam) => (
+          <CameraFeed
+            key={cam.id}
+            camera={cam}
+            config={config}
             lang={lang}
-            rows={todayRows}
-            externalSearch={globalSearch}
-            statusFilter={statusFilter}
-            onChangeStatusFilter={setStatusFilter}
-            onInspectRow={(row) => {
-              if (row.first_in) onInspectLog(row.first_in);
-            }}
-            onEditEmployee={onEditEmployee}
-          />
-        </div>
-
-        <div className="lg:col-span-4">
-          <ActivityFeed
-            lang={lang}
-            logs={logs}
+            latestEvent={latestByCam[cam.id]}
+            onToggleCamera={() => onToggleSingleCamera(cam.id)}
             onInspectLog={onInspectLog}
-            onEnrollUnknown={onEnrollUnknown}
+            onExpand={() => onNavigate('cameras')}
           />
+        ))}
+      </section>
+
+      {/* Today's Roster Ledger */}
+      <section className={`${SURFACE} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100/90 px-5 py-3.5 dark:border-indigo-500/15">
+          <h2 className="font-display text-[15px] font-bold text-slate-900 dark:text-white">
+            {t('today_roster')}
+          </h2>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-indigo-200/75 bg-indigo-50/50 p-0.5 dark:border-indigo-500/25 dark:bg-[#131D35]">
+            {(
+              [
+                ['all', t('filter_all')],
+                ['on_time', t('filter_on_time')],
+                ['late', t('filter_late')],
+                ['absent', t('filter_absent')],
+                ['unknown', t('filter_unknown')],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  statusFilter === key
+                    ? 'bg-gradient-to-r from-indigo-600 to-teal-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          {statusFilter === 'unknown' ? (
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-indigo-100/80 bg-indigo-50/45 text-xs font-semibold text-indigo-900/70 dark:border-indigo-500/15 dark:bg-[#121B33]/80 dark:text-sky-200/70">
+                <tr>
+                  <th className="px-5 py-3">{t('col_employee')}</th>
+                  <th className="px-4 py-3">{t('col_camera')}</th>
+                  <th className="px-4 py-3">{t('col_time')}</th>
+                  <th className="px-4 py-3 text-right">{t('col_confidence')}</th>
+                  <th className="px-5 py-3 text-right">{t('col_actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-indigo-100/70 dark:divide-indigo-500/15">
+                {unknownTodayLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-10 text-center text-slate-500 dark:text-slate-400">
+                      {t('no_results')}
+                    </td>
+                  </tr>
+                ) : (
+                  unknownTodayLogs.map((log) => (
+                    <tr
+                      key={log.id}
+                      onClick={() => onInspectLog(log)}
+                      className="cursor-pointer transition-colors hover:bg-indigo-50/50 dark:hover:bg-indigo-500/10"
+                    >
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar name="?" size="sm" isUnknown />
+                          <StatusText status="unknown" lang={lang} />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                        {log.camera_id === 'cam_in' ? 'CAM-01 · Kirish' : 'CAM-02 · Chiqish'}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatTimeShort(log.timestamp)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-rose-700 dark:text-rose-300">
+                        {Math.round(log.confidence * 100)}%
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onInspectLog(log);
+                          }}
+                          className="text-xs font-semibold text-indigo-600 hover:underline dark:text-sky-300"
+                        >
+                          {t('btn_enroll_unknown')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-indigo-100/80 bg-indigo-50/45 text-xs font-semibold text-indigo-900/70 dark:border-indigo-500/15 dark:bg-[#121B33]/80 dark:text-sky-200/70">
+                <tr>
+                  <th className="px-5 py-3">{t('col_employee')}</th>
+                  <th className="hidden px-4 py-3 md:table-cell">{t('col_department')}</th>
+                  <th className="hidden px-4 py-3 sm:table-cell">{t('col_schedule')}</th>
+                  <th className="px-4 py-3 text-right">{t('col_first_in')}</th>
+                  <th className="hidden px-4 py-3 text-right sm:table-cell">{t('col_last_out')}</th>
+                  <th className="px-5 py-3 text-right">{t('col_status')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-indigo-100/70 dark:divide-indigo-500/15">
+                {filteredRoster.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-10 text-center text-slate-500 dark:text-slate-400">
+                      {t('no_results')}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRoster.map((row) => (
+                    <tr
+                      key={row.employee.id}
+                      onClick={() =>
+                        row.first_in ? onInspectLog(row.first_in) : onEditEmployee(row.employee)
+                      }
+                      className="cursor-pointer transition-colors hover:bg-indigo-50/50 dark:hover:bg-indigo-500/10"
+                    >
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar
+                            src={row.employee.photo_path}
+                            name={row.employee.full_name}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-900 dark:text-slate-100">
+                              {row.employee.full_name}
+                            </p>
+                            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                              {row.employee.position}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="hidden px-4 py-3 text-slate-600 md:table-cell dark:text-slate-300">
+                        {row.employee.department}
+                      </td>
+                      <td className="hidden px-4 py-3 font-mono text-xs tabular-nums text-slate-500 sm:table-cell dark:text-slate-400">
+                        {row.employee.expected_arrival_time}–{row.employee.expected_departure_time}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatTimeShort(row.first_in?.timestamp)}
+                      </td>
+                      <td className="hidden px-4 py-3 text-right font-mono tabular-nums text-slate-500 sm:table-cell dark:text-slate-400">
+                        {formatTimeShort(row.last_out?.timestamp)}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <StatusText status={row.day_status} lang={lang} />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
-    </motion.div>
+    </div>
   );
 };

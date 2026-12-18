@@ -8,6 +8,12 @@ jobs:
   deploy:
     runs-on: self-hosted
     steps:
+      # Yangi panel (Vite 8) Node >= 20.19 talab qiladi; serverdagi Node eski bo'lsa ham ishlashi uchun
+      - name: Node 22
+        uses: actions/setup-node@v4
+        continue-on-error: true
+        with:
+          node-version: 22
       # Skript har doim main'dagi eng yangi versiyadan olinadi va serverning o'zida ishlaydi
       - name: Serverni yangilash
         run: |

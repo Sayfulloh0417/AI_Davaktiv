@@ -67,7 +67,8 @@ def _hm(dt: Optional[datetime]) -> Optional[str]:
 
 def _emp_brief(e: Employee) -> dict:
     return {
-        "id": e.id, "full_name": e.full_name, "position": e.position, "phone": e.phone,
+        "id": e.id, "full_name": e.full_name, "position": e.position,
+        "department": getattr(e, "department", None), "phone": e.phone,
         "employee_id_number": e.employee_id_number,
         "expected_arrival_time": st.expected_in(e), "expected_departure_time": st.expected_out(e),
         "has_face_photo": bool(e.photo_path) and not e.face_update_required,
@@ -328,9 +329,9 @@ def _propose(ctx: ToolContext, action: str, payload: dict, summary: str) -> dict
                     + (" Avval kartadagi 'Rasm tanlash' tugmasi bilan xodimning yuz rasmini yuklashi SHART." if action == "add_employee" else "")}
 
 
-EMP_FIELDS = ("full_name", "position", "phone", "employee_id_number",
+EMP_FIELDS = ("full_name", "position", "department", "phone", "employee_id_number",
               "expected_arrival_time", "expected_departure_time")
-FIELD_UZ = {"full_name": "F.I.Sh.", "position": "Lavozim", "phone": "Telefon", "employee_id_number": "Xodim raqami",
+FIELD_UZ = {"full_name": "F.I.Sh.", "position": "Lavozim", "department": "Bo'lim", "phone": "Telefon", "employee_id_number": "Xodim raqami",
             "expected_arrival_time": "Kelish vaqti", "expected_departure_time": "Ketish vaqti"}
 
 
@@ -401,6 +402,7 @@ I = lambda d: {"type": "integer", "description": d}
 RANGE = {"date_from": S("Boshlanish sanasi YYYY-MM-DD"), "date_to": S("Tugash sanasi YYYY-MM-DD")}
 EMP_PROPS = {
     "full_name": S("Familiya, ism, otasining ismi"), "position": S("Lavozimi"),
+    "department": S("Bo'limi (ixtiyoriy)"),
     "phone": S("Telefon raqami, masalan +998901234567"), "employee_id_number": S("Tabel / xodim raqami (ixtiyoriy)"),
     "expected_arrival_time": S("Ishga kelish vaqti SS:DD, odatda 09:00"),
     "expected_departure_time": S("Ishdan ketish vaqti SS:DD, odatda 18:00"),

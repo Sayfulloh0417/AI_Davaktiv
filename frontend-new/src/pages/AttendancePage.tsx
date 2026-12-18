@@ -1,22 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
-import {
-  Search,
-  Trash2,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Eye,
-  Download,
-} from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { AttendanceLog, Lang } from '../types';
-import { useT } from '../i18n';
-import { BiometricAvatar } from '../components/BiometricAvatar';
-import { StatusLabel } from '../components/StatusLabel';
+import { formatDateShort, formatTimeShort, useT } from '../i18n';
+import { Avatar } from '../components/Avatar';
+import { StatusText } from '../components/StatusText';
 
 interface AttendancePageProps {
   lang: Lang;
   logs: AttendanceLog[];
-  globalSearch?: string;
+  globalSearch: string;
   onInspectLog: (log: AttendanceLog) => void;
   onClearLogs: () => void;
 }
@@ -24,281 +16,217 @@ interface AttendancePageProps {
 export const AttendancePage: React.FC<AttendancePageProps> = ({
   lang,
   logs,
-  globalSearch = '',
+  globalSearch,
   onInspectLog,
   onClearLogs,
 }) => {
   const t = useT(lang);
-  const [filter, setFilter] = useState<
-    'all' | 'on_time' | 'late' | 'early_leave' | 'unknown'
-  >('all');
   const [dirFilter, setDirFilter] = useState<'all' | 'IN' | 'OUT'>('all');
-  const [dateFilter, setDateFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | 'known' | 'unknown'>('all');
+  const [dateFilter, setDateFilter] = useState<string>('');
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const effectiveQuery = (search || globalSearch).trim().toLowerCase();
-
   const filtered = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
     return logs.filter((log) => {
-      if (filter === 'unknown') {
-        if (log.is_known) return false;
-      } else if (filter !== 'all') {
-        if (!log.is_known || log.status !== filter) return false;
-      }
       if (dirFilter !== 'all' && log.direction !== dirFilter) return false;
+      if (kindFilter === 'known' && !log.is_known) return false;
+      if (kindFilter === 'unknown' && log.is_known) return false;
       if (dateFilter && !log.timestamp.startsWith(dateFilter)) return false;
-      if (effectiveQuery) {
-        return (
-          (log.employee_name || '').toLowerCase().includes(effectiveQuery) ||
-          (log.employee_id_number || '').toLowerCase().includes(effectiveQuery) ||
-          (log.employee_position || '').toLowerCase().includes(effectiveQuery)
-        );
-      }
-      return true;
+      if (!q) return true;
+      return (
+        (log.employee_name || 'noma’lum shaxs').toLowerCase().includes(q) ||
+        (log.employee_position || '').toLowerCase().includes(q) ||
+        (log.employee_id_number || '').toLowerCase().includes(q) ||
+        log.camera_id.toLowerCase().includes(q)
+      );
     });
-  }, [logs, filter, dirFilter, dateFilter, effectiveQuery]);
+  }, [logs, dirFilter, kindFilter, dateFilter, globalSearch]);
 
-  const handleExportCsv = () => {
-    const headers = ['ID', 'Employee', 'ID Number', 'Camera', 'Direction', 'Status', 'Confidence', 'Timestamp'];
-    const rows = filtered.map((l) => [
-      l.id,
-      l.is_known ? l.employee_name || '' : 'Unknown',
-      l.employee_id_number || '',
-      l.camera_id,
-      l.direction,
-      l.is_known ? l.status : 'unknown',
-      `${Math.round(l.confidence * 100)}%`,
-      l.timestamp,
-    ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `davaktiv-attendance-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const displayed = filtered.slice(0, 80);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="space-y-6"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#101D2D] dark:text-white">
-            {t('att_title')}
-          </h1>
-          <p className="mt-0.5 font-mono text-xs text-[#718096] dark:text-slate-400 tabular-nums">
-            {filtered.length} / {logs.length}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#101D2D] hover:border-[#00C995]/50 dark:border-[#16334A] dark:bg-[#0B1D2E] dark:text-white transition-colors whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5 text-[#00C995]" />
-            {t('rep_export_csv')}
-          </button>
-
-          {confirmClear ? (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 dark:border-rose-900/60 dark:bg-rose-950/50">
-              <span className="text-xs text-[#F43F5E]">
-                {t('att_confirm_clear')}
-              </span>
+    <div className="space-y-6">
+      {/* Filter Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-[#E3E6EA] bg-white p-0.5 dark:border-[#2A3342] dark:bg-[#141922]">
+            {(
+              [
+                ['all', t('filter_all')],
+                ['IN', t('dir_in')],
+                ['OUT', t('dir_out')],
+              ] as const
+            ).map(([val, label]) => (
               <button
+                key={val}
                 type="button"
-                onClick={() => {
-                  onClearLogs();
-                  setConfirmClear(false);
-                }}
-                className="rounded-lg bg-[#F43F5E] px-2.5 py-1 text-xs font-medium text-white whitespace-nowrap"
+                onClick={() => setDirFilter(val)}
+                className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  dirFilter === val
+                    ? 'bg-[#111827] text-white dark:bg-slate-100 dark:text-[#111827]'
+                    : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
               >
-                {t('att_clear')}
+                {label}
               </button>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-md border border-[#E3E6EA] bg-white p-0.5 dark:border-[#2A3342] dark:bg-[#141922]">
+            {(
+              [
+                ['all', t('filter_all')],
+                ['known', 'Xodimlar'],
+                ['unknown', t('filter_unknown')],
+              ] as const
+            ).map(([val, label]) => (
               <button
+                key={val}
                 type="button"
-                onClick={() => setConfirmClear(false)}
-                className="rounded-lg px-2 py-1 text-xs text-[#718096] whitespace-nowrap"
+                onClick={() => setKindFilter(val)}
+                className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  kindFilter === val
+                    ? 'bg-[#1D4ED8] text-white dark:bg-[#3B82F6]'
+                    : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
               >
-                {t('emp_cancel')}
+                {label}
               </button>
-            </div>
-          ) : (
+            ))}
+          </div>
+
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            aria-label="Sana bo‘yicha filtrlash"
+            className="h-8 rounded-md border border-[#E3E6EA] bg-white px-2.5 font-mono text-xs text-[#111827] focus:border-[#1D4ED8] focus:outline-none dark:border-[#2A3342] dark:bg-[#141922] dark:text-slate-100"
+          />
+          {dateFilter && (
             <button
               type="button"
-              onClick={() => setConfirmClear(true)}
-              disabled={logs.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-[#101D2D] hover:border-rose-300 disabled:opacity-50 dark:border-[#16334A] dark:bg-[#0B1D2E] dark:text-slate-200 whitespace-nowrap"
+              onClick={() => setDateFilter('')}
+              className="text-xs text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
             >
-              <Trash2 className="h-3.5 w-3.5 text-[#F43F5E]" />
-              {t('att_clear')}
+              Sana tozalash
             </button>
           )}
         </div>
+
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs tabular-nums text-[#5A6577] dark:text-slate-400">
+            {filtered.length} ta yozuv
+          </span>
+          {logs.length > 0 &&
+            (confirmClear ? (
+              <div className="inline-flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 dark:border-red-900 dark:bg-red-950/40">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearLogs();
+                    setConfirmClear(false);
+                  }}
+                  className="text-xs font-medium text-red-700 hover:underline dark:text-red-300"
+                >
+                  Tasdiqlash
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="text-xs text-[#5A6577] dark:text-slate-400"
+                >
+                  Bekor
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E3E6EA] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:border-red-200 hover:text-red-700 dark:border-[#2A3342] dark:bg-[#141922] dark:text-slate-300 dark:hover:text-red-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('btn_clear_logs')}
+              </button>
+            ))}
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200/80 bg-white/78 backdrop-blur-xl shadow-[0_4px_24px_rgba(16,29,45,0.05)] dark:border-[#16334A] dark:bg-[#0B1D2E]/78 overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-200/80 p-4 dark:border-[#16334A] xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F3F7FC] p-0.5 dark:border-[#16334A] dark:bg-[#061522] overflow-x-auto">
-              {(['all', 'on_time', 'late', 'early_leave', 'unknown'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFilter(f)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                    filter === f
-                      ? 'bg-[#081B2A] text-white dark:bg-[#00C995] dark:text-[#061522]'
-                      : 'text-[#718096] hover:text-[#101D2D] dark:hover:text-white'
-                  }`}
-                >
-                  {t(`filter_${f}`)}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F3F7FC] p-0.5 dark:border-[#16334A] dark:bg-[#061522]">
-              {(['all', 'IN', 'OUT'] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDirFilter(d)}
-                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-medium transition-colors whitespace-nowrap ${
-                    dirFilter === d
-                      ? 'bg-[#081B2A] text-white dark:bg-[#00C995] dark:text-[#061522]'
-                      : 'text-[#718096] hover:text-[#101D2D] dark:hover:text-white'
-                  }`}
-                >
-                  {d === 'all' ? t('filter_all') : d}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-[#F3F7FC] px-2.5 py-1.5 font-mono text-xs text-[#101D2D] focus:border-[#00C995] focus:outline-none dark:border-[#16334A] dark:bg-[#061522] dark:text-white"
-            />
-            <div className="relative min-w-[220px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#718096]" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('search_placeholder')}
-                className="w-full rounded-xl border border-slate-200 bg-[#F3F7FC] py-1.5 pl-8 pr-3 text-xs text-[#101D2D] focus:border-[#00C995] focus:bg-white focus:outline-none dark:border-[#16334A] dark:bg-[#061522] dark:text-white"
-              />
-            </div>
-          </div>
-        </div>
-
+      {/* Table */}
+      <section className="overflow-hidden rounded-xl border border-indigo-200/70 bg-white/80 backdrop-blur-lg dark:border-indigo-400/20 dark:bg-[#10182C]/78">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200/80 bg-[#F3F7FC]/70 text-xs font-medium text-[#718096] dark:border-[#16334A] dark:bg-[#081B2A]/60 dark:text-slate-400">
-                <th className="py-3.5 pl-5 pr-3">{t('col_employee')}</th>
-                <th className="px-3 py-3.5">{t('col_direction')}</th>
-                <th className="px-3 py-3.5">{t('col_time')}</th>
-                <th className="px-3 py-3.5 text-right">{t('col_confidence')}</th>
-                <th className="px-3 py-3.5 text-right">{t('col_status')}</th>
-                <th className="py-3.5 pl-3 pr-5 text-right">{t('col_actions')}</th>
+          <table className="w-full text-left text-[13px]">
+            <thead className="border-b border-[#E3E6EA] bg-[#F8F9FA] text-xs font-medium text-[#5A6577] dark:border-[#232A36] dark:bg-[#10141C] dark:text-slate-400">
+              <tr>
+                <th className="px-5 py-3">{t('col_employee')}</th>
+                <th className="px-4 py-3">{t('col_camera')}</th>
+                <th className="px-4 py-3">Yo‘nalish</th>
+                <th className="px-4 py-3">{t('col_time')}</th>
+                <th className="px-4 py-3 text-right">{t('col_confidence')}</th>
+                <th className="px-5 py-3 text-right">{t('col_status')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-[#16334A]/60 text-xs">
-              {filtered.map((log) => (
-                <tr
-                  key={log.id}
-                  onClick={() => onInspectLog(log)}
-                  className="cursor-pointer hover:bg-[#F3F7FC]/80 dark:hover:bg-[#081B2A]/50 transition-colors"
-                >
-                  <td className="py-3 pl-5 pr-3">
-                    <div className="flex items-center gap-3">
-                      <BiometricAvatar
-                        name={log.employee_name}
-                        photoUrl={log.snapshot_path}
-                        seed={log.avatar_seed}
-                        isKnown={log.is_known}
-                        size="sm"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#101D2D] dark:text-white">
-                          {log.is_known
-                            ? log.employee_name
-                            : `${t('status_unknown')} #${log.id}`}
-                        </p>
-                        <p className="font-mono text-[11px] text-[#718096] dark:text-slate-400">
-                          {log.is_known ? log.employee_id_number : log.camera_id}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="inline-flex items-center gap-1 font-mono text-[#101D2D] dark:text-slate-200">
-                      {log.direction === 'IN' ? (
-                        <ArrowDownLeft className="h-3.5 w-3.5 text-[#00C995]" />
-                      ) : (
-                        <ArrowUpRight className="h-3.5 w-3.5 text-[#3B82F6]" />
-                      )}
-                      {log.direction} · {log.camera_id}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 font-mono text-[#718096] dark:text-slate-300 tabular-nums">
-                    {new Date(log.timestamp).toLocaleString('en-GB')}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-[#00C995] tabular-nums">
-                    {Math.round(log.confidence * 100)}%
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <div className="inline-flex justify-end">
-                      <StatusLabel
-                        status={log.is_known ? log.status : 'unknown'}
-                        label={
-                          log.is_known
-                            ? t(`status_${log.status}`)
-                            : t('status_unknown')
-                        }
-                      />
-                    </div>
-                  </td>
-                  <td className="py-3 pl-3 pr-5 text-right">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onInspectLog(log);
-                      }}
-                      className="rounded-lg p-1.5 text-[#718096] hover:bg-[#00C995]/10 hover:text-[#00C995]"
-                      aria-label={t('unknown_inspect')}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
+            <tbody className="divide-y divide-[#E3E6EA] dark:divide-[#232A36]">
+              {displayed.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-[#718096]">
-                    {t('att_empty')}
+                  <td colSpan={6} className="px-5 py-12 text-center text-[#5A6577] dark:text-slate-400">
+                    {t('no_results')}
                   </td>
                 </tr>
+              ) : (
+                displayed.map((log) => (
+                  <tr
+                    key={log.id}
+                    onClick={() => onInspectLog(log)}
+                    className="cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar
+                          src={log.snapshot_path}
+                          name={log.employee_name || '?'}
+                          size="sm"
+                          isUnknown={!log.is_known}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[#111827] dark:text-slate-100">
+                            {log.is_known && log.employee_name
+                              ? log.employee_name
+                              : t('status_unknown')}
+                          </p>
+                          <p className="truncate text-xs text-[#5A6577] dark:text-slate-400">
+                            {log.employee_position || (log.is_known ? 'Xodim' : 'Yuz bazasida yo‘q')}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-[#5A6577] dark:text-slate-400">
+                      {log.camera_id === 'cam_in' ? 'CAM-01 · Kirish' : 'CAM-02 · Chiqish'}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-medium text-[#374151] dark:text-slate-300">
+                      {log.direction === 'IN' ? t('dir_in') : t('dir_out')}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#111827] dark:text-slate-200">
+                      {formatDateShort(log.timestamp, lang)} · {formatTimeShort(log.timestamp)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#5A6577] dark:text-slate-400">
+                      {Math.round(log.confidence * 100)}%
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <StatusText status={log.is_known ? log.status : 'unknown'} lang={lang} />
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
-      </div>
-    </motion.div>
+        {filtered.length > displayed.length && (
+          <p className="border-t border-[#E3E6EA] px-5 py-3 text-xs text-[#5A6577] dark:border-[#232A36] dark:text-slate-400">
+            Eng so‘nggi {displayed.length} ta yozuv ko‘rsatilmoqda (jami {filtered.length} ta).
+          </p>
+        )}
+      </section>
+    </div>
   );
 };

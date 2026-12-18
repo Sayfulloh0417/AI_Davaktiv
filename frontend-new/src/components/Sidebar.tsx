@@ -2,25 +2,29 @@ import React from 'react';
 import {
   LayoutDashboard,
   Users,
-  ClipboardCheck,
+  ClipboardList,
   BarChart3,
   Video,
   Settings,
   HelpCircle,
-  ScanFace,
+  MessageSquare,
   LogOut,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
+  Sun,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from 'lucide-react';
-import { AuthUser, Lang, NavTab } from '../types';
+import { AuthUser, Lang, NavTab, Theme } from '../types';
 import { useT } from '../i18n';
 
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   lang: Lang;
+  onChangeLang: (lang: Lang) => void;
+  theme: Theme;
+  onToggleTheme: () => void;
   user: AuthUser;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -34,6 +38,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
   lang,
+  onChangeLang,
+  theme,
+  onToggleTheme,
   user,
   collapsed,
   onToggleCollapse,
@@ -44,52 +51,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const t = useT(lang);
 
-  const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const primaryNav: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'dashboard', label: t('nav_dashboard'), icon: LayoutDashboard },
     { id: 'employees', label: t('nav_employees'), icon: Users },
-    { id: 'attendance', label: t('nav_attendance'), icon: ClipboardCheck },
+    { id: 'attendance', label: t('nav_attendance'), icon: ClipboardList },
     { id: 'reports', label: t('nav_reports'), icon: BarChart3 },
     { id: 'cameras', label: t('nav_cameras'), icon: Video },
+  ];
+
+  const secondaryNav: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'settings', label: t('nav_settings'), icon: Settings },
     { id: 'help', label: t('nav_help'), icon: HelpCircle },
   ];
 
-  const handleSelect = (id: NavTab) => {
-    onSelectTab(id);
+  const handleSelect = (tab: NavTab) => {
+    onSelectTab(tab);
     onCloseMobile();
   };
 
-  const sidebarContent = (isMobile = false) => {
+  const renderRail = (isMobile: boolean) => {
     const isCollapsed = collapsed && !isMobile;
 
     return (
-      <div className="flex h-full flex-col justify-between bg-[#061522] text-white border-r border-[#0F2A3E] select-none">
+      <div className="flex h-full flex-col justify-between border-r border-indigo-200/70 bg-white/80 backdrop-blur-xl dark:border-indigo-500/20 dark:bg-[#0D1528]/82">
         <div>
           {/* Brand Header */}
-          <div className="flex h-[70px] items-center justify-between px-4 border-b border-[#0E283C]">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#00C995] to-[#00BFA6] text-[#061522] shadow-[0_0_20px_rgba(0,201,149,0.35)]">
-                <ScanFace className="h-5 w-5" />
-                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#061522] bg-[#00F0B5]" />
+          <div className="flex h-16 items-center justify-between border-b border-indigo-100/90 px-4 dark:border-indigo-500/15">
+            <button
+              type="button"
+              onClick={() => handleSelect('dashboard')}
+              className="flex min-w-0 items-center gap-2.5 text-left"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 via-blue-600 to-teal-500 shadow-sm shadow-indigo-500/30">
+                <svg width="18" height="18" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                  <path
+                    d="M7.5 11V8.5C7.5 7.95 7.95 7.5 8.5 7.5H11M17 7.5H19.5C20.05 7.5 20.5 7.95 20.5 8.5V11M20.5 17V19.5C20.5 20.05 20.05 20.5 19.5 20.5H17M11 20.5H8.5C7.95 20.5 7.5 20.05 7.5 19.5V17"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="14" cy="14" r="2.7" fill="#FFFFFF" />
+                </svg>
               </div>
               {!isCollapsed && (
-                <div className="min-w-0">
-                  <p className="truncate font-display text-[15px] font-bold tracking-tight text-white">
-                    {t('brand')}
-                  </p>
-                  <p className="truncate text-[11px] font-medium text-[#00C995]">
-                    {t('brand_subtitle')}
-                  </p>
-                </div>
+                <span className="truncate bg-gradient-to-r from-indigo-700 via-blue-700 to-teal-600 bg-clip-text font-display text-[18px] font-extrabold tracking-tight text-transparent dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300">
+                  {t('brand')}
+                </span>
               )}
-            </div>
+            </button>
 
             {isMobile ? (
               <button
                 type="button"
                 onClick={onCloseMobile}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-[#0B2231] hover:text-white"
-                aria-label="Close menu"
+                aria-label={t('btn_close')}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-indigo-50 dark:text-slate-400 dark:hover:bg-indigo-500/15"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -97,41 +113,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                className="hidden lg:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#123047] bg-[#0B2231] text-slate-300 hover:border-[#00C995]/50 hover:text-[#00F0B5] transition-colors"
-                aria-label="Toggle sidebar"
+                aria-label={isCollapsed ? 'Panelni yoyish' : 'Panelni yig‘ish'}
+                className="hidden h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 lg:flex dark:text-slate-400 dark:hover:bg-indigo-500/15 dark:hover:text-sky-300"
               >
                 {isCollapsed ? (
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <PanelLeftOpen className="h-4 w-4" />
                 ) : (
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <PanelLeftClose className="h-4 w-4" />
                 )}
               </button>
             )}
           </div>
 
-          {/* Navigation Items */}
-          <nav className="mt-4 space-y-1 px-3" aria-label="Main navigation">
-            {navItems.map((item) => {
+          {/* Primary Navigation */}
+          <nav className="space-y-1 px-2.5 pt-4" aria-label="Asosiy menyu">
+            {primaryNav.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id;
+              const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleSelect(item.id)}
                   title={isCollapsed ? item.label : undefined}
-                  className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-200 whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#0B2231] text-white border border-[#00C995]/30 shadow-[0_0_20px_rgba(0,201,149,0.12)]'
-                      : 'text-slate-300/80 border border-transparent hover:bg-[#0B2231]/70 hover:text-white'
-                  } ${isCollapsed ? 'justify-center px-0' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium whitespace-nowrap transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-indigo-600/14 via-blue-500/12 to-teal-500/10 text-indigo-700 shadow-[inset_0_0_0_1px_rgba(79,70,229,0.22)] dark:from-indigo-500/25 dark:via-blue-500/20 dark:to-teal-500/15 dark:text-sky-200 dark:shadow-[inset_0_0_0_1px_rgba(99,102,241,0.35)]'
+                      : 'text-slate-600 hover:bg-indigo-50/75 hover:text-indigo-700 dark:text-slate-400 dark:hover:bg-indigo-500/12 dark:hover:text-slate-100'
+                  } ${isCollapsed ? 'justify-center px-2' : ''}`}
                 >
-                  {isActive && (
-                    <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b from-[#00F0B5] to-[#00C995] shadow-[0_0_10px_#00F0B5]" />
-                  )}
                   <Icon
-                    className={`h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                      isActive ? 'text-[#00F0B5]' : 'text-slate-400 group-hover:text-[#00C995]'
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-indigo-600 dark:text-sky-300' : ''
                     }`}
                   />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
@@ -139,96 +153,97 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
           </nav>
+
+          {/* Secondary Navigation */}
+          <div className="my-4 border-t border-indigo-100/90 dark:border-indigo-500/15" />
+          <nav className="space-y-1 px-2.5" aria-label="Tizim bo‘limlari">
+            {secondaryNav.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelect(item.id)}
+                  title={isCollapsed ? item.label : undefined}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium whitespace-nowrap transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-indigo-600/14 to-teal-500/10 text-indigo-700 dark:from-indigo-500/25 dark:to-teal-500/15 dark:text-sky-200'
+                      : 'text-slate-600 hover:bg-indigo-50/75 hover:text-indigo-700 dark:text-slate-400 dark:hover:bg-indigo-500/12 dark:hover:text-slate-100'
+                  } ${isCollapsed ? 'justify-center px-2' : ''}`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!isCollapsed && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAssistant();
+                onCloseMobile();
+              }}
+              title={isCollapsed ? t('nav_assistant') : undefined}
+              className={`mt-2 flex w-full items-center gap-3 rounded-lg bg-gradient-to-r from-indigo-600 via-blue-600 to-teal-600 px-3 py-2 text-[13.5px] font-semibold whitespace-nowrap text-white shadow-sm shadow-indigo-500/25 transition-all hover:brightness-110 ${
+                isCollapsed ? 'justify-center px-2' : ''
+              }`}
+            >
+              <MessageSquare className="h-4 w-4 shrink-0" />
+              {!isCollapsed && <span className="truncate">{t('nav_assistant')}</span>}
+            </button>
+          </nav>
         </div>
 
-        {/* Bottom Area: AI Promo Card + User Profile + Logout */}
-        <div className="space-y-3 p-3">
+        {/* Footer Controls */}
+        <div className="border-t border-indigo-100/90 p-3 dark:border-indigo-500/15">
           {!isCollapsed && (
-            <div className="relative overflow-hidden rounded-2xl border border-[#00C995]/25 bg-gradient-to-br from-[#0B2231] via-[#081B2A] to-[#061522] p-4 shadow-[inset_0_1px_0_rgba(0,240,181,0.12)]">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-[#00C995]/15 blur-2xl"
-              />
-              {/* Futuristic AI Brain SVG illustration */}
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#00C995]/12 border border-[#00C995]/30">
-                  <svg viewBox="0 0 36 36" className="h-6 w-6">
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r="14"
-                      fill="none"
-                      stroke="#00C995"
-                      strokeWidth="1.2"
-                      strokeDasharray="3 2"
-                    />
-                    <path
-                      d="M12 16 C12 11, 17 10, 18 13 C19 10, 24 11, 24 16 C25 18, 24 23, 18 24 C12 23, 11 18, 12 16 Z"
-                      fill="rgba(0, 240, 181, 0.14)"
-                      stroke="#00F0B5"
-                      strokeWidth="1.4"
-                    />
-                    <circle cx="15" cy="16" r="1.4" fill="#00F0B5" />
-                    <circle cx="21" cy="16" r="1.4" fill="#00F0B5" />
-                    <circle cx="18" cy="20" r="1.4" fill="#00C995" />
-                    <line x1="15" y1="16" x2="21" y2="16" stroke="#00C995" strokeWidth="0.9" />
-                    <line x1="15" y1="16" x2="18" y2="20" stroke="#00C995" strokeWidth="0.9" />
-                    <line x1="21" y1="16" x2="18" y2="20" stroke="#00C995" strokeWidth="0.9" />
-                  </svg>
-                </div>
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#00F0B5]">
-                  <Sparkles className="h-3 w-3" />
-                  LIVE AI
-                </span>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-indigo-200/80 bg-indigo-50/50 p-0.5 dark:border-indigo-500/20 dark:bg-[#131D35]">
+                {(['uz', 'ru', 'en'] as Lang[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => onChangeLang(code)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                      lang === code
+                        ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
               </div>
-
-              <p className="font-display text-xs font-semibold text-white">
-                {t('sidebar_ai_title')}
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-300/80">
-                {t('sidebar_ai_desc')}
-              </p>
               <button
                 type="button"
-                onClick={() => {
-                  onOpenAssistant();
-                  onCloseMobile();
-                }}
-                className="mt-3 w-full rounded-xl bg-gradient-to-r from-[#00C995] to-[#00BFA6] px-3 py-2 text-xs font-semibold text-[#061522] shadow-[0_4px_16px_rgba(0,201,149,0.28)] hover:brightness-110 transition-all whitespace-nowrap"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'Yorug‘ rejim' : 'Qorong‘i rejim'}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200/80 bg-white/80 text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-500/25 dark:bg-[#131D35] dark:text-amber-300 dark:hover:bg-indigo-500/20"
               >
-                {t('sidebar_ai_cta')}
+                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
             </div>
           )}
 
-          {/* User Profile & Logout */}
-          <div
-            className={`flex items-center justify-between gap-2 rounded-xl border border-[#123047] bg-[#0B2231]/90 p-2.5 ${
-              isCollapsed ? 'flex-col' : ''
-            }`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00C995]/15 border border-[#00C995]/30 font-display text-xs font-bold text-[#00F0B5]">
-                {user.email.slice(0, 2).toUpperCase()}
+          <div className={`flex items-center gap-2.5 ${isCollapsed ? 'flex-col' : 'justify-between'}`}>
+            {!isCollapsed && (
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                  {user.full_name || 'Administrator'}
+                </p>
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {user.email}
+                </p>
               </div>
-              {!isCollapsed && (
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-white">
-                    {user.email}
-                  </p>
-                  <p className="truncate font-mono text-[10px] text-[#00C995]">
-                    {user.role}
-                  </p>
-                </div>
-              )}
-            </div>
-
+            )}
             <button
               type="button"
               onClick={onSignOut}
-              title={t('btn_sign_out')}
-              aria-label={t('btn_sign_out')}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 transition-colors"
+              title={t('nav_signout')}
+              aria-label={t('nav_signout')}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-slate-400 dark:hover:bg-rose-950/50 dark:hover:text-rose-300"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -240,28 +255,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sticky Sidebar */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-all duration-300 ${
-          collapsed ? 'w-[82px]' : 'w-[260px]'
+        className={`hidden shrink-0 transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[68px]' : 'w-[244px]'
         }`}
       >
-        {sidebarContent(false)}
+        <div className="sticky top-0 h-screen">{renderRail(false)}</div>
       </aside>
 
-      {/* Mobile Slide-Over Drawer */}
       {mobileOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex"
-          onClick={onCloseMobile}
-        >
-          <div className="fixed inset-0 bg-[#061522]/65 backdrop-blur-xs" />
-          <div
-            className="relative z-10 h-full w-[270px] max-w-[85vw]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {sidebarContent(true)}
-          </div>
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm" onClick={onCloseMobile} aria-hidden="true" />
+          <div className="relative z-10 h-full w-[264px] max-w-[85vw]">{renderRail(true)}</div>
         </div>
       )}
     </>

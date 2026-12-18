@@ -17,6 +17,25 @@ from typing import List
 
 Base.metadata.create_all(bind=engine)
 
+
+def _add_missing_columns():
+    """Yangi ustunlarni eski bazaga qo'shadi (create_all mavjud jadvalni o'zgartirmaydi)."""
+    from sqlalchemy import inspect, text
+    wanted = {"employees": {"department": "VARCHAR(120)"}}
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in wanted.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+                    print(f"Bazaga ustun qo'shildi: {table}.{name}", flush=True)
+
+
+_add_missing_columns()
+
 app = FastAPI(title=settings.app_name, version=settings.app_version, docs_url="/docs")
 
 app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")

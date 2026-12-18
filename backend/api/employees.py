@@ -18,6 +18,7 @@ class EmployeeIn(BaseModel):
     full_name: str
     employee_id_number: Optional[str] = None
     position: Optional[str] = None
+    department: Optional[str] = None
     phone: Optional[str] = None
     expected_arrival_time: Optional[str] = "09:00"
     expected_departure_time: Optional[str] = "18:00"
@@ -89,7 +90,7 @@ def get_employee(emp_id: int, db: Session = Depends(get_db), user=Depends(get_cu
 @router.put("/{emp_id}", response_model=EmployeeOut)
 def update_employee(emp_id: int, data: EmployeeIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     emp = _get_or_404(db, emp_id)
-    for k, v in data.model_dump().items():
+    for k, v in data.model_dump(exclude_unset=True).items():   # yuborilmagan maydon o'zgarmaydi
         setattr(emp, k, v)
     db.commit()
     db.refresh(emp)

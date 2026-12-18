@@ -6,7 +6,8 @@
 #   1. /home/davaktiv/AI_Davaktiv ni origin/main ga yangilaydi
 #   2. backend o'zgargan bo'lsa: kutubxonalar, qayta ishga tushirish, /health tekshiruvi.
 #      Backend ko'tarilmasa, oldingi versiyaga qaytadi.
-#   3. frontend/ o'zgargan bo'lsa: build (xato bo'lsa eski build qoladi)
+#   3. Panel: yangi panel (frontend-new) yoki PANEL=old bo'lsa eski panel (frontend) quriladi,
+#      xato bo'lsa eski build qoladi
 #   4. Natijani Telegramga yuboradi. Xato bo'lsa job qizil (failed) bo'ladi.
 #
 # backend/.env dan o'qiladi: TELEGRAM_BOT_TOKEN, TELEGRAM_DEPLOY_CHAT_ID (bo'lmasa
@@ -91,20 +92,73 @@ if has '^backend/'; then
   fi
 fi
 
-# ── Frontend (FaceGuard paneli, 3000-port) ───────────────────────────────────
-if has '^frontend/'; then
-  say "frontend qurilmoqda"
-  if (cd frontend && npm install --legacy-peer-deps --no-audit --no-fund --silent \
-      && CI=false BUILD_PATH=build-new NODE_OPTIONS=--max-old-space-size=2048 npm run build --silent >/dev/null); then
-    rm -rf frontend/build && mv frontend/build-new frontend/build
-    $SYSTEMCTL restart davaktiv-frontend || say "frontend restart ishlamadi"
-    say "frontend tayyor"
-    note "✅ Panel yangilandi (brauzerda sahifani yangilang)"
-  else
-    rm -rf frontend/build-new
-    say "frontend build xato, eski build qoldi"
-    note "⚠️ Panel yig'ilmadi, eski versiyasi ishlayapti"
-    FAILED=1
+# ── Panel (3000-port, davaktiv-frontend xizmati frontend/build ni ko'rsatadi) ──
+# PANEL=new (standart): yangi DavAktiv paneli (frontend-new, Vite) quriladi va
+#   frontend/build ga qo'yiladi. PANEL=old: eski FaceGuard paneli (frontend, CRA).
+# backend/.env da PANEL=old yozilsa, keyingi deployda eski panelga qaytiladi.
+PANEL="$(envval PANEL)"; [ "$PANEL" = "old" ] || PANEL=new
+MARK=frontend/build/.davaktiv-panel
+CUR_PANEL="$(cat "$MARK" 2>/dev/null || echo old)"
+
+node_ok() {   # Vite 8 uchun Node >= 20.19 kerak
+  local v; v=$(node -v 2>/dev/null | tr -d v) || return 1
+  local ma=${v%%.*} mi; mi=${v#*.}; mi=${mi%%.*}
+  [ "${ma:-0}" -gt 20 ] || { [ "${ma:-0}" -eq 20 ] && [ "${mi:-0}" -ge 19 ]; }
+}
+
+swap_build() {   # $1 = tayyor build papkasi
+  if [ "$CUR_PANEL" = "old" ] && [ -d frontend/build ]; then
+    rm -rf frontend/build-faceguard && cp -a frontend/build frontend/build-faceguard
+  fi
+  rm -rf frontend/build && mv "$1" frontend/build
+  $SYSTEMCTL restart davaktiv-frontend || say "frontend restart ishlamadi"
+}
+
+if [ "$PANEL" = "new" ]; then
+  if has '^frontend-new/' || [ "$CUR_PANEL" != "new" ]; then
+    say "yangi panel qurilmoqda (frontend-new, node $(node -v 2>/dev/null))"
+    if ! node_ok; then
+      say "Node $(node -v 2>/dev/null) eski, Vite uchun >= 20.19 kerak"
+      note "⚠️ Yangi panel qurilmadi: serverdagi Node $(node -v 2>/dev/null) eski (20.19+ kerak). Eski panel ishlayapti"
+      FAILED=1
+    elif (cd frontend-new && rm -rf dist-new \
+          && npm install --no-audit --no-fund --silent \
+          && NODE_OPTIONS=--max-old-space-size=2048 npx vite build --outDir dist-new --emptyOutDir >/dev/null) \
+        && [ -f frontend-new/dist-new/index.html ]; then
+      echo new > frontend-new/dist-new/.davaktiv-panel
+      swap_build frontend-new/dist-new
+      say "yangi panel tayyor"
+      note "✅ Yangi panel yangilandi (brauzerda sahifani yangilang, Ctrl+F5)"
+    else
+      rm -rf frontend-new/dist-new
+      say "yangi panel build xato, eski build qoldi"
+      note "⚠️ Yangi panel yig'ilmadi, oldingi versiyasi ishlayapti"
+      FAILED=1
+    fi
+  fi
+else
+  if has '^frontend/' || [ "$CUR_PANEL" != "old" ]; then
+    if [ "$CUR_PANEL" != "old" ] && [ -f frontend/build-faceguard/index.html ] && ! has '^frontend/'; then
+      say "eski panelga qaytilmoqda (saqlangan build)"
+      rm -rf frontend/build && cp -a frontend/build-faceguard frontend/build
+      $SYSTEMCTL restart davaktiv-frontend || say "frontend restart ishlamadi"
+      note "✅ Eski FaceGuard paneli qaytarildi"
+    else
+      say "eski panel (frontend) qurilmoqda"
+      if (cd frontend && npm install --legacy-peer-deps --no-audit --no-fund --silent \
+          && CI=false BUILD_PATH=build-new NODE_OPTIONS=--max-old-space-size=2048 npm run build --silent >/dev/null); then
+        echo old > frontend/build-new/.davaktiv-panel
+        CUR_PANEL=new   # build-faceguard nusxasi shart emas
+        swap_build frontend/build-new
+        say "eski panel tayyor"
+        note "✅ FaceGuard paneli yangilandi (brauzerda sahifani yangilang)"
+      else
+        rm -rf frontend/build-new
+        say "frontend build xato, eski build qoldi"
+        note "⚠️ Panel yig'ilmadi, oldingi versiyasi ishlayapti"
+        FAILED=1
+      fi
+    fi
   fi
 fi
 

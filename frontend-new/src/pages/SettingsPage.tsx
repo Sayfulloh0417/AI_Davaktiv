@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { Check, Server, ShieldCheck, BellRing, UserCircle2, Sun, Moon } from 'lucide-react';
 import { AuthUser, BackendConfig, Lang, Theme, UserRole } from '../types';
 import { useT } from '../i18n';
 import { createAdminLive } from '../services/api';
 
 interface SettingsPageProps {
   lang: Lang;
-  onChangeLang: (l: Lang) => void;
+  onChangeLang: (lang: Lang) => void;
   theme: Theme;
   onToggleTheme: () => void;
   config: BackendConfig;
@@ -15,11 +13,8 @@ interface SettingsPageProps {
   onSaveConfig: (next: BackendConfig) => void;
 }
 
-const CARD_CLASS =
-  'rounded-2xl border border-slate-200/80 bg-white/78 backdrop-blur-xl shadow-[0_4px_24px_rgba(16,29,45,0.05)] dark:border-[#16334A] dark:bg-[#0B1D2E]/78';
-
 const INPUT_CLASS =
-  'w-full rounded-xl border border-slate-200 bg-[#F3F7FC] px-3 py-2 font-mono text-xs text-[#101D2D] focus:border-[#00C995] focus:bg-white focus:outline-none dark:border-[#16334A] dark:bg-[#061522] dark:text-white';
+  'h-9 w-full rounded-md border border-[#E3E6EA] bg-white px-3 text-[13px] text-[#111827] focus:border-[#1D4ED8] focus:outline-none dark:border-[#2A3342] dark:bg-[#0C0F14] dark:text-slate-100 dark:focus:border-[#3B82F6]';
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   lang,
@@ -31,359 +26,385 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onSaveConfig,
 }) => {
   const t = useT(lang);
+  const [section, setSection] = useState<'general' | 'connection' | 'telegram' | 'users'>('general');
   const [draft, setDraft] = useState<BackendConfig>(config);
-  const [savedBanner, setSavedBanner] = useState(false);
-  const [activeSection, setActiveSection] = useState<
-    'system' | 'profile' | 'notifications' | 'security'
-  >('system');
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
+  const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPass, setAdminPass] = useState('');
   const [adminRole, setAdminRole] = useState<UserRole>('admin');
-  const [adminStatus, setAdminStatus] = useState<string | null>(null);
+  const [adminMsg, setAdminMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     onSaveConfig(draft);
-    setSavedBanner(true);
-    setTimeout(() => setSavedBanner(false), 2500);
+    setSavedMsg('Sozlamalar saqlandi.');
+    setTimeout(() => setSavedMsg(null), 2500);
   };
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAdminStatus(null);
-    if (!adminEmail.trim() || !adminPass.trim()) return;
-
-    try {
-      await createAdminLive(draft, user.token, adminEmail.trim(), adminPass, adminRole);
-      setAdminStatus(`Foydalanuvchi ${adminEmail} yaratildi.`);
+    setAdminMsg(null);
+    if (!adminEmail.trim() || !adminPass.trim()) {
+      setAdminMsg({ text: 'Email va parolni kiriting.', ok: false });
+      return;
+    }
+    if (config.mode === 'demo') {
+      setAdminMsg({
+        text: `Namuna rejimida "${adminEmail.trim()}" (${adminRole}) qo‘shildi.`,
+        ok: true,
+      });
+      setAdminName('');
       setAdminEmail('');
       setAdminPass('');
-    } catch (err: unknown) {
-      setAdminStatus(err instanceof Error ? err.message : 'Failed to create admin');
+      return;
+    }
+    try {
+      await createAdminLive(config.apiUrl, user.token, {
+        full_name: adminName.trim() || adminEmail.split('@')[0],
+        email: adminEmail.trim(),
+        password: adminPass,
+        role: adminRole,
+      });
+      setAdminMsg({ text: 'Administrator yaratildi.', ok: true });
+      setAdminName('');
+      setAdminEmail('');
+      setAdminPass('');
+    } catch (err) {
+      setAdminMsg({
+        text: err instanceof Error ? err.message : 'Xatolik yuz berdi',
+        ok: false,
+      });
     }
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="space-y-6"
-    >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#101D2D] dark:text-white">
-            {t('set_title')}
-          </h1>
-          <p className="mt-0.5 text-xs text-[#718096] dark:text-slate-400">
-            {user.email} · {user.role}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-[#16334A] dark:bg-[#0B1D2E]">
-          {(
-            [
-              ['system', t('set_tab_system'), Server],
-              ['profile', t('set_tab_profile'), UserCircle2],
-              ['notifications', t('set_tab_notifications'), BellRing],
-              ['security', t('set_tab_security'), ShieldCheck],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveSection(id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                activeSection === id
-                  ? 'bg-[#081B2A] text-white dark:bg-[#00C995] dark:text-[#061522]'
-                  : 'text-[#718096] hover:text-[#101D2D] dark:hover:text-white'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
+    <div className="space-y-6">
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1 border-b border-[#E3E6EA] dark:border-[#232A36]">
+        {(
+          [
+            ['general', t('settings_general')],
+            ['connection', t('settings_connection')],
+            ['telegram', t('settings_telegram')],
+            ['users', t('settings_users')],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+              section === id
+                ? 'border-[#1D4ED8] text-[#1D4ED8] dark:border-[#3B82F6] dark:text-[#60A5FA]'
+                : 'border-transparent text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Main Configuration Form */}
+      {section === 'general' && (
+        <div className="max-w-xl space-y-6 rounded-lg border border-[#E3E6EA] bg-white p-6 dark:border-[#232A36] dark:bg-[#141922]">
+          <div>
+            <p className="text-xs font-medium text-[#374151] dark:text-slate-300">
+              Interfeys tili
+            </p>
+            <div className="mt-2 inline-flex rounded-md border border-[#E3E6EA] p-0.5 dark:border-[#2A3342]">
+              {(
+                [
+                  ['uz', 'O‘zbekcha'],
+                  ['ru', 'Русский'],
+                  ['en', 'English'],
+                ] as const
+              ).map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => onChangeLang(code)}
+                  className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+                    lang === code
+                      ? 'bg-[#111827] text-white dark:bg-slate-100 dark:text-[#111827]'
+                      : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-[#E3E6EA] pt-5 dark:border-[#232A36]">
+            <p className="text-xs font-medium text-[#374151] dark:text-slate-300">
+              Ko‘rinish mavzusi
+            </p>
+            <div className="mt-2 inline-flex rounded-md border border-[#E3E6EA] p-0.5 dark:border-[#2A3342]">
+              <button
+                type="button"
+                onClick={() => {
+                  if (theme === 'dark') onToggleTheme();
+                }}
+                className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+                  theme === 'light'
+                    ? 'bg-[#111827] text-white'
+                    : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                Yorug‘
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (theme === 'light') onToggleTheme();
+                }}
+                className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+                  theme === 'dark'
+                    ? 'bg-slate-100 text-[#111827]'
+                    : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                Qorong‘i
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(section === 'connection' || section === 'telegram') && (
         <form
           onSubmit={handleSave}
-          className={`lg:col-span-7 p-6 space-y-5 ${CARD_CLASS}`}
+          className="max-w-xl space-y-5 rounded-lg border border-[#E3E6EA] bg-white p-6 dark:border-[#232A36] dark:bg-[#141922]"
         >
-          {(activeSection === 'system' || activeSection === 'security') && (
+          {section === 'connection' ? (
             <>
-              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4 dark:border-[#16334A]">
-                <Server className="h-4 w-4 text-[#00C995]" />
-                <h2 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-                  {t('set_tab_system')}
-                </h2>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-                    {t('set_api_url')}
-                  </label>
-                  <input
-                    type="url"
-                    value={draft.apiUrl}
-                    readOnly
-                    className={INPUT_CLASS + ' opacity-70'}
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-                    {t('set_ws_url')}
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.wsUrl}
-                    readOnly
-                    className={INPUT_CLASS + ' opacity-70'}
-                  />
+              <div>
+                <p className="text-xs font-medium text-[#374151] dark:text-slate-300">
+                  Ish rejimi
+                </p>
+                <div className="mt-2 inline-flex rounded-md border border-[#E3E6EA] p-0.5 dark:border-[#2A3342]">
+                  {(['demo', 'live'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setDraft((d) => ({ ...d, mode: m }))}
+                      className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+                        draft.mode === m
+                          ? 'bg-[#1D4ED8] text-white'
+                          : 'text-[#5A6577] hover:text-[#111827] dark:text-slate-400 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {m === 'demo' ? t('demo_badge') : t('live_badge')}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="cfg-api" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                  FastAPI Backend URL
+                </label>
+                <input
+                  id="cfg-api"
+                  type="text"
+                  value={draft.apiUrl}
+                  onChange={(e) => setDraft((d) => ({ ...d, apiUrl: e.target.value }))}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="cfg-ws" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                  WebSocket URL
+                </label>
+                <input
+                  id="cfg-ws"
+                  type="text"
+                  value={draft.wsUrl}
+                  onChange={(e) => setDraft((d) => ({ ...d, wsUrl: e.target.value }))}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between text-xs">
-                    <label className="font-medium text-[#101D2D] dark:text-slate-300">
-                      {t('set_threshold')}
-                    </label>
-                    <span className="font-mono font-semibold text-[#00C995] tabular-nums">
-                      {draft.matchThreshold.toFixed(2)}
-                    </span>
-                  </div>
+                  <label htmlFor="cfg-thresh" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                    Moslik chegarasi (MATCH_THRESHOLD)
+                  </label>
                   <input
-                    type="range"
-                    min="0.30"
-                    max="0.65"
+                    id="cfg-thresh"
+                    type="number"
                     step="0.01"
+                    min="0.2"
+                    max="0.9"
                     value={draft.matchThreshold}
                     onChange={(e) =>
-                      setDraft({ ...draft, matchThreshold: Number(e.target.value) })
+                      setDraft((d) => ({ ...d, matchThreshold: Number(e.target.value) || 0.45 }))
                     }
-                    className="w-full accent-[#00C995]"
+                    className={`${INPUT_CLASS} font-mono`}
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-                    {t('set_cooldown')}
+                  <label htmlFor="cfg-cool" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                    Takroriy qayd tanaffusi (soniya)
                   </label>
                   <input
+                    id="cfg-cool"
                     type="number"
-                    min={5}
-                    max={300}
+                    min="10"
+                    max="1800"
                     value={draft.cooldownSec}
                     onChange={(e) =>
-                      setDraft({ ...draft, cooldownSec: Number(e.target.value) || 30 })
+                      setDraft((d) => ({ ...d, cooldownSec: Number(e.target.value) || 180 }))
                     }
-                    className={INPUT_CLASS}
+                    className={`${INPUT_CLASS} font-mono`}
                   />
                 </div>
               </div>
             </>
-          )}
-
-          {activeSection === 'profile' && (
+          ) : (
             <>
-              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4 dark:border-[#16334A]">
-                <UserCircle2 className="h-4 w-4 text-[#00C995]" />
-                <h2 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-                  {t('set_tab_profile')}
-                </h2>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-[#F3F7FC] p-4 dark:border-[#16334A] dark:bg-[#061522]">
-                  <p className="text-[11px] text-[#718096]">{t('login_email')}</p>
-                  <p className="mt-1 font-mono text-xs font-semibold text-[#101D2D] dark:text-white">
-                    {user.email}
+              <label className="flex cursor-pointer items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-[#111827] dark:text-slate-100">
+                    Telegram kanalga bildirishnoma yuborish
+                  </p>
+                  <p className="text-xs text-[#5A6577] dark:text-slate-400">
+                    Kelish, ketish va noma’lum shaxs rasmlari darhol kanalga yuboriladi.
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-[#F3F7FC] p-4 dark:border-[#16334A] dark:bg-[#061522]">
-                  <p className="text-[11px] text-[#718096]">{t('set_admin_role')}</p>
-                  <p className="mt-1 font-mono text-xs font-semibold text-[#00C995]">
-                    {user.role}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-                    {t('set_lang_label')}
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['uz', 'ru', 'en'] as Lang[]).map((code) => (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => onChangeLang(code)}
-                        className={`rounded-xl border py-2 text-xs font-semibold uppercase transition-colors ${
-                          lang === code
-                            ? 'border-[#00C995] bg-[#00C995]/10 text-[#059669] dark:text-[#00F0B5]'
-                            : 'border-slate-200 text-[#718096] dark:border-[#16334A]'
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-                    {t('set_theme_label')}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={onToggleTheme}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F3F7FC] py-2 text-xs font-semibold text-[#101D2D] dark:border-[#16334A] dark:bg-[#061522] dark:text-white"
-                  >
-                    {theme === 'dark' ? (
-                      <>
-                        <Sun className="h-4 w-4 text-[#00F0B5]" />
-                        <span>Light Mode</span>
-                      </>
-                    ) : (
-                      <>
-                        <Moon className="h-4 w-4 text-[#081B2A]" />
-                        <span>Dark Mode</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {activeSection === 'notifications' && (
-            <>
-              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4 dark:border-[#16334A]">
-                <BellRing className="h-4 w-4 text-[#00C995]" />
-                <h2 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-                  {t('set_tab_notifications')}
-                </h2>
-              </div>
-
-              <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F3F7FC] p-4 text-xs font-medium text-[#101D2D] dark:border-[#16334A] dark:bg-[#061522] dark:text-white cursor-pointer">
-                <span>{t('set_telegram_toggle')}</span>
                 <input
                   type="checkbox"
                   checked={draft.telegramEnabled}
-                  onChange={(e) =>
-                    setDraft({ ...draft, telegramEnabled: e.target.checked })
-                  }
-                  className="h-4 w-4 accent-[#00C995]"
+                  onChange={(e) => setDraft((d) => ({ ...d, telegramEnabled: e.target.checked }))}
+                  className="h-4 w-4 accent-[#1D4ED8]"
                 />
               </label>
+
+              <div>
+                <label htmlFor="cfg-botlang" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                  Bot xabarlari tili
+                </label>
+                <select
+                  id="cfg-botlang"
+                  value={draft.botLang}
+                  onChange={(e) => setDraft((d) => ({ ...d, botLang: e.target.value as Lang }))}
+                  className={INPUT_CLASS}
+                >
+                  <option value="uz">O‘zbekcha</option>
+                  <option value="ru">Русский</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
             </>
           )}
 
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-              {t('set_bot_lang')}
-            </label>
-            <select
-              value={draft.botLang}
-              onChange={(e) => setDraft({ ...draft, botLang: e.target.value as Lang })}
-              className="w-full rounded-xl border border-slate-200 bg-[#F3F7FC] px-3 py-2 text-xs text-[#101D2D] focus:border-[#00C995] focus:outline-none dark:border-[#16334A] dark:bg-[#061522] dark:text-white sm:max-w-xs"
-            >
-              <option value="uz">O&apos;zbek (uz)</option>
-              <option value="ru">Русский (ru)</option>
-              <option value="en">English (en)</option>
-            </select>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-100 pt-4 dark:border-[#16334A]">
-            {savedBanner ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#10B981]">
-                <Check className="h-3.5 w-3.5" />
-                {t('set_saved')}
-              </span>
-            ) : (
-              <span />
-            )}
+          <div className="flex items-center gap-3 border-t border-[#E3E6EA] pt-4 dark:border-[#232A36]">
             <button
               type="submit"
-              className="rounded-xl bg-gradient-to-r from-[#00C995] to-[#00BFA6] px-4 py-2 text-xs font-semibold text-[#061522] shadow-[0_6px_20px_rgba(0,201,149,0.28)] hover:brightness-110 transition-all whitespace-nowrap"
+              className="h-9 rounded-md bg-[#1D4ED8] px-4 text-[13px] font-medium text-white hover:bg-[#1E40AF]"
             >
-              {t('set_save')}
+              {t('btn_save')}
             </button>
+            {savedMsg && (
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {savedMsg}
+              </span>
+            )}
           </div>
         </form>
+      )}
 
-        {/* Admin Provisioning (SUPER_ADMIN) */}
+      {section === 'users' && (
         <form
           onSubmit={handleCreateAdmin}
-          className={`lg:col-span-5 p-6 space-y-4 h-fit ${CARD_CLASS}`}
+          className="max-w-xl space-y-4 rounded-lg border border-[#E3E6EA] bg-white p-6 dark:border-[#232A36] dark:bg-[#141922]"
         >
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4 dark:border-[#16334A]">
-            <ShieldCheck className="h-4 w-4 text-[#00C995]" />
-            <h2 className="font-display text-base font-semibold text-[#101D2D] dark:text-white">
-              {t('set_create_admin')}
-            </h2>
-          </div>
+          <p className="text-xs text-[#5A6577] dark:text-slate-400">
+            Panelga kirish uchun yangi administrator yoki operator qo‘shish.
+          </p>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-              {t('set_admin_email')}
+            <label htmlFor="adm-name" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+              To‘liq ism
             </label>
             <input
-              type="email"
-              required
-              value={adminEmail}
-              onChange={(e) => setAdminEmail(e.target.value)}
-              placeholder="hr@davaktiv.uz"
+              id="adm-name"
+              type="text"
+              value={adminName}
+              onChange={(e) => setAdminName(e.target.value)}
               className={INPUT_CLASS}
+              placeholder="Masalan: Akmal Rustamov"
             />
           </div>
 
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="adm-email" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                {t('login_email')}
+              </label>
+              <input
+                id="adm-email"
+                type="email"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                className={INPUT_CLASS}
+                placeholder="operator@davaktiv.uz"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="adm-role" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+                Rol
+              </label>
+              <select
+                id="adm-role"
+                value={adminRole}
+                onChange={(e) => setAdminRole(e.target.value as UserRole)}
+                className={INPUT_CLASS}
+              >
+                <option value="admin">Admin</option>
+                <option value="operator">Operator</option>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-              {t('set_admin_pass')}
+            <label htmlFor="adm-pass" className="mb-1 block text-xs font-medium text-[#374151] dark:text-slate-300">
+              {t('login_password')}
             </label>
             <input
+              id="adm-pass"
               type="password"
-              required
               value={adminPass}
               onChange={(e) => setAdminPass(e.target.value)}
               className={INPUT_CLASS}
             />
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#101D2D] dark:text-slate-300">
-              {t('set_admin_role')}
-            </label>
-            <select
-              value={adminRole}
-              onChange={(e) => setAdminRole(e.target.value as UserRole)}
-              className="w-full rounded-xl border border-slate-200 bg-[#F3F7FC] px-3 py-2 font-mono text-xs text-[#101D2D] focus:border-[#00C995] focus:outline-none dark:border-[#16334A] dark:bg-[#061522] dark:text-white"
+          <div className="flex items-center gap-3 border-t border-[#E3E6EA] pt-4 dark:border-[#232A36]">
+            <button
+              type="submit"
+              className="h-9 rounded-md bg-[#1D4ED8] px-4 text-[13px] font-medium text-white hover:bg-[#1E40AF]"
             >
-              <option value="admin">admin</option>
-              <option value="operator">operator</option>
-            </select>
+              Qo‘shish
+            </button>
+            {adminMsg && (
+              <span
+                className={`text-xs font-medium ${
+                  adminMsg.ok
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-700 dark:text-red-400'
+                }`}
+              >
+                {adminMsg.text}
+              </span>
+            )}
           </div>
-
-          {adminStatus && (
-            <p className="text-xs font-medium text-[#00C995]">{adminStatus}</p>
-          )}
-
-          <button
-            type="submit"
-            className="w-full rounded-xl bg-[#081B2A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0B2231] dark:bg-[#00C995] dark:text-[#061522] transition-colors whitespace-nowrap"
-          >
-            {t('set_admin_btn')}
-          </button>
         </form>
-      </div>
-    </motion.div>
+      )}
+    </div>
   );
 };
