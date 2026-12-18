@@ -300,3 +300,35 @@
 @media (prefers-reduced-motion: reduce) {
   .agent-drawer, .agent-backdrop, .agent-msg, .agent-typing span { animation: none; }
 }
+
+/* Robot yordamchi (eski paneldan ko'chirildi) */
+.da-robot{display:block;width:100%;height:auto}
+.da-bob,.da-head,.da-wave,.da-eyes{transform-box:view-box}
+.da-bob{animation:da-bob 3.2s ease-in-out infinite}
+.da-head{transform-origin:80px 100px;animation:da-sway 6s ease-in-out infinite}
+.da-wave{transform-origin:20px 128px;animation:da-wave 5s ease-in-out infinite}
+.da-eyes{transform-origin:80px 65px;animation:da-blink 4.5s infinite}
+.da-face{animation:da-look 9s ease-in-out infinite}
+.da-thinking .da-wave{animation:none}
+.da-thinking .da-head{animation:da-think 1.8s ease-in-out infinite}
+.da-thinking .da-face{animation:da-think-eyes 1.8s ease-in-out infinite}
+@keyframes da-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes da-sway{0%,100%{transform:rotate(0)}30%{transform:rotate(-4deg)}65%{transform:rotate(3.5deg)}}
+@keyframes da-wave{
+  0%,40%,100%{transform:rotate(0)}
+  6%{transform:rotate(-16deg)}12%{transform:rotate(12deg)}
+  18%{transform:rotate(-16deg)}24%{transform:rotate(12deg)}
+  30%{transform:rotate(-16deg)}36%{transform:rotate(0)}
+}
+@keyframes da-blink{0%,90%,100%{transform:scaleY(1)}94%{transform:scaleY(.08)}}
+@keyframes da-look{0%,38%,100%{transform:translateX(0)}44%,58%{transform:translateX(-5px)}64%{transform:translateX(0)}78%,88%{transform:translateX(4px)}}
+@keyframes da-think{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-9deg)}}
+@keyframes da-think-eyes{0%,100%{transform:translate(-4px,-3px)}50%{transform:translate(-6px,-4px)}}
+.da-fab{position:fixed;right:20px;bottom:10px;z-index:9998;width:80px;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .2s ease}
+.da-fab:hover{transform:scale(1.07)}
+.da-fab:focus-visible{outline:3px solid #46b4f5;outline-offset:4px;border-radius:16px}
+.da-fab{animation:da-fab-in .5s cubic-bezier(.2,1.3,.4,1)}
+@keyframes da-fab-in{from{opacity:0;transform:scale(.4) translateY(30px)}to{opacity:1;transform:none}}
+.da-fab:active{transform:scale(.92)}
+@media (max-width:640px){.da-fab{width:64px;right:12px;bottom:8px}}
+@media (prefers-reduced-motion:reduce){.da-robot *,.da-fab{animation:none!important}}

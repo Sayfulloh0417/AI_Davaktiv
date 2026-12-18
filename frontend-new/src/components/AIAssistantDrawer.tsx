@@ -43,6 +43,7 @@ import {
   renameAgentConversation,
   stopAgent,
 } from '../services/api';
+import { Robot } from './RobotLauncher';
 
 interface AIAssistantDrawerProps {
   open: boolean;
@@ -673,7 +674,10 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
           {/* Messages */}
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-5">
             {messages.length === 0 && !loading && (
-              <div className="pt-10 text-center text-xs text-[#5A6577] dark:text-slate-400">
+              <div className="pt-6 text-center text-xs text-[#5A6577] dark:text-slate-400">
+                <div className="mx-auto mb-3 w-24">
+                  <Robot />
+                </div>
                 Davomat, kechikishlar, xodimlar yoki hisobot haqida so‘rang.
                 {live && canWrite && (
                   <span className="mt-1 block">Xodim qo‘shish, o‘zgartirish va o‘chirishni ham so‘rashingiz mumkin.</span>
@@ -795,6 +799,9 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
 
             {loading && (
               <div className="flex items-center gap-2 text-xs text-[#5A6577] dark:text-slate-400">
+                <span className="inline-block w-7" aria-hidden="true">
+                  <Robot thinking />
+                </span>
                 <span className="agent-typing" aria-hidden="true">
                   <span />
                   <span />

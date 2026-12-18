@@ -46,6 +46,7 @@ import { LoginPage } from './pages/LoginPage';
 import { EmployeeModal } from './components/EmployeeModal';
 import { LogDetailModal } from './components/LogDetailModal';
 import { AIAssistantDrawer } from './components/AIAssistantDrawer';
+import { RobotLauncher } from './components/RobotLauncher';
 import { WorkspaceAmbientBackdrop } from './components/WorkspaceAmbientBackdrop';
 
 const PREVIEW_USER: AuthUser = {
@@ -575,6 +576,8 @@ export default function App() {
         onClose={() => setInspectedLog(null)}
         onEnrollUnknown={handleEnrollUnknown}
       />
+
+      <RobotLauncher onOpen={() => setAssistantOpen(true)} hidden={assistantOpen} />
 
       <AIAssistantDrawer
         open={assistantOpen}
