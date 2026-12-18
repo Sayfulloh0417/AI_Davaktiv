@@ -16,12 +16,27 @@ from services import agent_tools
 
 logger = logging.getLogger(__name__)
 BASE = "https://generativelanguage.googleapis.com/v1beta"
+# Tezlik tartibida: "lite" modellar va past "thinking" darajasi javobni bir necha barobar tezlashtiradi
 FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
-    "gemini-flash-latest",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
     "gemini-2.0-flash",
 ]
+_cooldown = {}          # model -> qachongacha ishlatilmaydi (kvota tugagan / mavjud emas)
+_preferred = {"model": None}   # oxirgi marta ishlagan model birinchi sinaladi
+_no_thinking_cfg = set()       # thinkingConfig qabul qilmaydigan modellar
+
+
+def _thinking_cfg(model: str):
+    """Agent uchun chuqur fikrlash shart emas: eng past darajani so'raymiz."""
+    if model in _no_thinking_cfg or "2.0" in model:
+        return None
+    if "2.5" in model:
+        return {"thinkingBudget": 0}
+    return {"thinkingLevel": "low"}
 MAX_STEPS = 8
 _models_cache = {"at": 0.0, "list": None}
 _client: Optional[httpx.AsyncClient] = None
@@ -37,7 +52,7 @@ class AgentUnavailable(Exception):
 def _http() -> httpx.AsyncClient:
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=10.0),
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0),
                                     headers={"x-goog-api-key": settings.gemini_api_key})
     return _client
 
@@ -105,22 +120,38 @@ async def run_agent(history: List[dict], message: str, ctx: agent_tools.ToolCont
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048},
     }
 
-    models = await _models()
+    now = time.time()
+    models = [m for m in await _models() if _cooldown.get(m, 0) < now] or await _models()
+    if _preferred["model"] in models:
+        models.remove(_preferred["model"])
+        models.insert(0, _preferred["model"])
     model_idx = 0
+    started = time.time()
     for _step in range(MAX_STEPS):
         data = None
         while model_idx < len(models):
+            model = models[model_idx]
+            payload = {**base_payload, "contents": contents}
+            tc = _thinking_cfg(model)
+            if tc:
+                payload["generationConfig"] = {**base_payload["generationConfig"], "thinkingConfig": tc}
+            t0 = time.time()
             try:
-                r = await _http().post(f"{BASE}/models/{models[model_idx]}:generateContent",
-                                       json={**base_payload, "contents": contents})
+                r = await _http().post(f"{BASE}/models/{model}:generateContent", json=payload)
             except httpx.HTTPError as e:
-                logger.warning(f"Gemini ulanish xatosi ({models[model_idx]}): {type(e).__name__}")
+                logger.warning(f"Gemini ulanish xatosi ({model}): {type(e).__name__}")
+                _cooldown[model] = time.time() + 60
                 model_idx += 1
+                continue
+            logger.info(f"Gemini {model}: HTTP {r.status_code}, {time.time() - t0:.1f}s")
+            if r.status_code == 400 and tc and "think" in r.text.lower():
+                _no_thinking_cfg.add(model)       # shu model bilan sozlamasiz qayta urinamiz
                 continue
             if r.status_code in (404, 429, 500, 503):
-                logger.warning(f"Gemini {models[model_idx]}: HTTP {r.status_code}")
+                _cooldown[model] = time.time() + (3600 if r.status_code == 404 else 60)
                 model_idx += 1
                 continue
+            _preferred["model"] = model
             data = r.json()
             if r.status_code != 200:
                 logger.error(f"Gemini xatosi {r.status_code}: {str(data.get('error', {}).get('message', ''))[:200]}")
@@ -136,6 +167,7 @@ async def run_agent(history: List[dict], message: str, ctx: agent_tools.ToolCont
         if not calls:
             text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
             if text:
+                logger.info(f"Agent javobi: {_step + 1} qadam, {time.time() - started:.1f}s, {models[model_idx]}")
                 return text
             if cand.get("finishReason") == "SAFETY":
                 return "Bu savolga javob bera olmayman."

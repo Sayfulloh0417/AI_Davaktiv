@@ -206,7 +206,8 @@ export default function AgentWidget() {
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(null);
   const [photo, setPhoto] = useState({});
-  const [pick, setPick] = useState({}); // {actionId: {file, url}} tasdiqdan oldin tanlangan yuz rasmi
+  const [pick, setPick] = useState({});
+  const [waitSec, setWaitSec] = useState(0); // {actionId: {file, url}} tasdiqdan oldin tanlangan yuz rasmi
   const inputRef = useRef(null);
   const endRef = useRef(null);
   const fileRef = useRef(null);
@@ -232,6 +233,13 @@ export default function AgentWidget() {
       setMessages([errorMessage("Suhbatni yuklab bo'lmadi: " + errMsgOf(e))]);
     }
   }, []);
+
+  useEffect(() => {
+    if (!loading) return setWaitSec(0);
+    const t0 = Date.now();
+    const iv = setInterval(() => setWaitSec(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(iv);
+  }, [loading]);
 
   useEffect(() => {
     if (open && !loaded) load();
@@ -496,6 +504,11 @@ export default function AgentWidget() {
                     <i />
                     <i />
                     <i />
+                    {waitSec >= 3 && (
+                      <span className="da-wait">
+                        {waitSec < 8 ? "O'ylayapman..." : waitSec < 18 ? "Ma'lumotlarni tekshiryapman..." : "Biroz ko'proq vaqt ketyapti..."}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -638,6 +651,8 @@ const CSS = `
 .da-photo-prev{width:64px;height:64px;border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,.3);flex:none}
 .da-photo-prev.empty{display:grid;place-items:center;font-size:26px;background:rgba(255,255,255,.08)}
 .da-photo-hint{margin-top:4px;font-size:12.5px;color:rgba(255,255,255,.6)}
+.da-typing{align-items:center}
+.da-wait{margin-left:8px;font-size:14px;color:rgba(255,255,255,.65);animation:da-pop .3s ease-out}
 .da-err-inline{font-size:13px;color:#ffb0b0}
 .da-file{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;border:1px solid rgba(92,225,255,.4);background:rgba(92,225,255,.1);color:#fff;font:inherit;font-size:15px;cursor:pointer;text-align:left}
 .da-file:hover{background:rgba(92,225,255,.2)}
