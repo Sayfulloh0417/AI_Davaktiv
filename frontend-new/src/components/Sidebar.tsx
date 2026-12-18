@@ -260,15 +260,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {collapsed ? (
         <>
           <div
-            className="sidebar-edge fixed inset-y-0 left-0 z-40 hidden w-3.5 cursor-pointer lg:block"
+            className={`sidebar-edge fixed inset-y-0 left-0 z-40 hidden w-3.5 cursor-pointer lg:block ${peek ? 'sb-edge-hidden' : ''}`}
             onMouseEnter={show}
             onMouseLeave={() => hide(400)}
             onClick={show}
             aria-hidden="true"
           />
           <aside
-            className={`fixed inset-y-3 left-3 z-50 hidden w-[256px] overflow-hidden rounded-2xl shadow-2xl shadow-indigo-900/20 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] lg:block ${
-              peek ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-[calc(100%+24px)] opacity-0'
+            className={`sb-float fixed inset-y-3 left-3 z-50 hidden w-[256px] overflow-hidden rounded-2xl shadow-2xl shadow-indigo-900/20 lg:block ${
+              peek ? 'sb-open' : 'pointer-events-none'
             }`}
             onMouseEnter={show}
             onMouseLeave={() => hide()}
