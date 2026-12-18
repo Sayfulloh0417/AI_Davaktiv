@@ -8,11 +8,10 @@ Server 3000-portda (davaktiv-frontend xizmati, `frontend/build`) endi yangi pane
   `npm install` + `vite build --outDir dist-new`, so'ng `frontend/build` ga qo'yiladi.
 - Build xato bo'lsa eski build qoladi, Telegramga ogohlantirish keladi.
 - Vite 8 uchun Node 20.19+ kerak. Workflow Node 22 ni o'zi o'rnatadi (`actions/setup-node`).
-- Birinchi almashtirishda eski FaceGuard build `frontend/build-faceguard` ga saqlanadi.
 
-## Eski panelga qaytish
-`backend/.env` ga `PANEL=old` yozing va main'ga istalgan push qiling (yoki Actions'da
-deploy'ni qo'lda ishga tushiring, agar yangi commit bo'lsa). Qaytish uchun qatorni o'chiring.
+Eski FaceGuard paneli (`frontend/`, CRA) repodan o'chirildi. Serverda `frontend/build` papkasi
+qoladi: u gitda yo'q, unga yangi panel qurib qo'yiladi. Birinchi deployda saqlangan eski build
+`frontend/build-faceguard` serverda turibdi, kerak bo'lmasa o'chirsa bo'ladi.
 
 ## Sozlash
 Odatda hech narsa kerak emas: backend manzili avtomatik aniqlanadi

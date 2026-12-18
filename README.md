@@ -450,7 +450,7 @@ Frontend `/ws/notifications` ga ulanadi (`live.js`). Yangi hodisa kelganda ro'yx
 
 ### AI yordamchi vidjeti
 
-Sahifaning o'ng pastki burchagida robot-yordamchi turadi. Ustiga bosilsa chat oynasi ochiladi, savol `POST /api/agent/chat` ga yuboriladi. Vidjet `frontend/src/components/AgentWidget.js` faylida, `Layout.js` orqali barcha sahifalarda ko'rsatiladi. Robot sof CSS bilan chizilgan, tashqi rasm kerak emas.
+Sahifaning o'ng pastki burchagida robot-yordamchi turadi. Ustiga bosilsa chat oynasi ochiladi, savol `POST /api/agent/chat` ga yuboriladi. Yangi panelda agent oynasi `frontend-new/src/components/AIAssistantDrawer.tsx` faylida (yon menyudagi "AI yordamchi").
 
 ### Tillar va mavzu
 
@@ -542,14 +542,13 @@ AI_Davaktiv/
 │   ├── run_dev.sh              # ishlab chiqish uchun ishga tushirish
 │   ├── start.sh / stop.sh      # ishga tushirish va to'xtatish skriptlari
 │   └── davaktiv.db             # SQLite bazasi (gitga kirmaydi)
-├── frontend/
+├── frontend-new/               # panel (Vite + React + TypeScript + Tailwind), 3000-portda
 │   ├── package.json
 │   └── src/
-│       ├── pages/              # Bosh sahifa, Xodimlar, Davomat, Hisobotlar, Kirish
-│       ├── components/         # Layout, AgentWidget, Avatar va boshqalar
-│       ├── api.js              # backend bilan aloqa (axios)
-│       ├── live.js             # WebSocket orqali jonli yangilanish
-│       └── config.js           # API_URL va WS_URL
+│       ├── pages/              # Bosh panel, Xodimlar, Davomat, Hisobotlar, Kameralar, Sozlamalar
+│       ├── components/         # Sidebar, AIAssistantDrawer, CameraFeed va boshqalar
+│       ├── services/api.ts     # backend bilan aloqa
+│       └── config.ts           # API_URL va WS_URL (avtomatik aniqlanadi)
 ├── ai_models/                  # YuNet yuz detektori (.onnx)
 ├── docs/
 │   ├── architecture.svg

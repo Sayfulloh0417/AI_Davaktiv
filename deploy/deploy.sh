@@ -81,18 +81,6 @@ main() {
     note "✅ Backend qayta ishga tushdi"
   fi
 
-  # ── Eski frontend (3000) ─────────────────────────────────────────────────
-  if has '^frontend/'; then
-    echo "$(ts) frontend qurilmoqda"
-    if (cd frontend && npm install --legacy-peer-deps --no-audit --no-fund -s \
-        && BUILD_PATH=build-new NODE_OPTIONS=--max-old-space-size=2048 npm run build >/dev/null); then
-      if [ -d frontend/build-new ]; then rm -rf frontend/build && mv frontend/build-new frontend/build; fi
-      echo "$(ts) frontend tayyor"
-    else
-      echo "$(ts) frontend build xato (eski build saqlandi)"
-    fi
-  fi
-
   # ── Yangi frontend (3001) ────────────────────────────────────────────────
   if has '^frontend-new/' || has '^deploy/'; then
     echo "$(ts) frontend-new qurilmoqda"
