@@ -19,6 +19,12 @@ export default function Employees() {
 
   const load = () => api.get("/api/employees").then((r) => setList(r.data));
   useEffect(() => { load(); }, []);
+  // AI agent xodim qo'shsa/o'chirsa, ro'yxat avtomatik yangilanadi
+  useEffect(() => {
+    const h = () => load();
+    window.addEventListener("davaktiv:data-changed", h);
+    return () => window.removeEventListener("davaktiv:data-changed", h);
+  }, []);
 
   const upload = async (id, f) => {
     const fd = new FormData(); fd.append("file", f);

@@ -2,9 +2,16 @@ name: deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 concurrency: deploy
 jobs:
   deploy:
     runs-on: self-hosted
     steps:
-      - run: /home/davaktiv/autoupdate.sh
+      # Skript har doim main'dagi eng yangi versiyadan olinadi va serverning o'zida ishlaydi
+      - name: Serverni yangilash
+        run: |
+          REPO=/home/davaktiv/AI_Davaktiv
+          git -C "$REPO" fetch -q origin main
+          git -C "$REPO" show origin/main:deploy/server-update.sh > "$RUNNER_TEMP/server-update.sh"
+          bash "$RUNNER_TEMP/server-update.sh"

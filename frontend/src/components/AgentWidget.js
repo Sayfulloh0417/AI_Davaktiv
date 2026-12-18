@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 
-import { API_URL } from "../config";
+import api, { errMsg } from "../api";
 
 const SUGGESTIONS = [
   "Bugun nechta xodim keldi?",
@@ -179,77 +179,225 @@ function RichText({ text }) {
   );
 }
 
+const SUGGESTIONS_EXTRA = [
+  "Shu oy hisobotini Excelda ber",
+  "Telegramga oxirgi yuborilgan xabar qaysi?",
+  "Yangi xodim qo'shmoqchiman",
+];
+
+const ACTION_STATUS = {
+  done: "✓ Bajarildi",
+  cancelled: "Bekor qilindi",
+  failed: "✗ Bajarilmadi",
+  expired: "Muddati o'tdi",
+};
+
+let tmpId = -1;
+const errMsgOf = (e) => errMsg(e) || "Xatolik yuz berdi";
+
 export default function AgentWidget() {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const [photo, setPhoto] = useState({});
   const inputRef = useRef(null);
   const endRef = useRef(null);
+  const fileRef = useRef(null);
+  const photoTarget = useRef(null);
+
+  const errorMessage = (text) => ({ id: tmpId--, role: "assistant", text, error: true });
+
+  const close = useCallback(() => {
+    setClosing(true);
+    setTimeout(() => {
+      setOpen(false);
+      setClosing(false);
+    }, 420);
+  }, []);
+
+  // Suhbat serverda saqlanadi: oyna yopilib ochilsa ham, sahifa yangilansa ham davom etadi
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get("/api/agent/conversation");
+      setMessages(data.messages || []);
+      setLoaded(true);
+    } catch (e) {
+      setMessages([errorMessage("Suhbatni yuklab bo'lmadi: " + errMsgOf(e))]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open && !loaded) load();
+  }, [open, loaded, load]);
 
   const send = useCallback(
     async (raw) => {
       const text = (raw || "").trim();
       if (!text || loading) return;
-      setMessages((m) => [...m, { role: "user", text }]);
+      setMessages((m) => [...m, { id: tmpId--, role: "user", text }]);
       setInput("");
       setLoading(true);
-      let reply;
       try {
-        const res = await fetch(`${API_URL}/api/agent/chat`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text }),
-        });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        reply = data.reply || "Javob bo'sh keldi.";
+        const lang = localStorage.getItem("lang") || "uz";
+        const { data } = await api.post("/api/agent/chat", { message: text, lang });
+        setMessages((m) => [...m, data.message]);
       } catch (e) {
-        reply = "Serverga ulanib bo'lmadi. Internet aloqasini yoki server holatini tekshiring.";
+        setMessages((m) => [...m, errorMessage(e.response ? errMsgOf(e) : "Serverga ulanib bo'lmadi. Internet aloqasini yoki server holatini tekshiring.")]);
       }
-      setMessages((m) => [...m, { role: "bot", text: reply }]);
       setLoading(false);
     },
     [loading]
   );
 
+  const newChat = async () => {
+    if (loading) return;
+    if (messages.length && !window.confirm("Joriy suhbat yopilib, yangisi boshlanadi. Davom etasizmi?")) return;
+    try {
+      const { data } = await api.post("/api/agent/conversation/new");
+      setMessages(data.messages || []);
+      setPhoto({});
+      inputRef.current && inputRef.current.focus();
+    } catch (e) {
+      setMessages((m) => [...m, errorMessage(errMsgOf(e))]);
+    }
+  };
+
+  const patchAction = (msgId, actionId, patch) =>
+    setMessages((ms) =>
+      ms.map((m) =>
+        m.id === msgId ? { ...m, actions: (m.actions || []).map((a) => (a.id === actionId ? { ...a, ...patch } : a)) } : m
+      )
+    );
+
+  const actOn = async (msgId, a, kind) => {
+    setBusyAction(a.id);
+    try {
+      const { data } = await api.post(`/api/agent/actions/${a.id}/${kind}`);
+      patchAction(msgId, a.id, { status: kind === "confirm" ? "done" : "cancelled" });
+      setMessages((m) => [...m, data.message]);
+      if (kind === "confirm") window.dispatchEvent(new CustomEvent("davaktiv:data-changed"));
+    } catch (e) {
+      patchAction(msgId, a.id, { status: "failed", result: { error: errMsgOf(e) } });
+      setMessages((m) => [...m, errorMessage("❌ " + errMsgOf(e))]);
+    }
+    setBusyAction(null);
+  };
+
+  const download = async (f) => {
+    try {
+      const res = await api.get(f.url, { responseType: "blob" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(res.data);
+      a.download = f.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) {
+      setMessages((m) => [...m, errorMessage("Faylni yuklab bo'lmadi: " + errMsgOf(e))]);
+    }
+  };
+
+  const onPhoto = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    const id = photoTarget.current;
+    e.target.value = "";
+    if (!file || id == null) return;
+    setPhoto((p) => ({ ...p, [id]: "uploading" }));
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      await api.post(`/api/employees/${id}/photo`, fd);
+      setPhoto((p) => ({ ...p, [id]: "ok" }));
+      window.dispatchEvent(new CustomEvent("davaktiv:data-changed"));
+    } catch (err) {
+      setPhoto((p) => ({ ...p, [id]: errMsgOf(err) }));
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    const onKey = (e) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
-    const t = setTimeout(() => inputRef.current && inputRef.current.focus(), 350);
+    const t = setTimeout(() => inputRef.current && inputRef.current.focus(), 450);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
       clearTimeout(t);
     };
-  }, [open]);
+  }, [open, close]);
 
   useEffect(() => {
-    if (endRef.current) endRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, loading]);
+    if (endRef.current) endRef.current.scrollIntoView({ behavior: loaded ? "smooth" : "auto", block: "end" });
+  }, [messages, loading, loaded]);
 
   useEffect(() => {
     if (open && !loading && inputRef.current) inputRef.current.focus();
   }, [loading, open]);
 
+  const renderAction = (m, a) => (
+    <div key={a.id} className={"da-action" + (a.action === "delete_employee" ? " danger" : "")}>
+      <div className="da-action-text">{a.summary}</div>
+      {a.status === "pending" ? (
+        <div className="da-action-btns">
+          <button className="da-btn ok" disabled={busyAction !== null} onClick={() => actOn(m.id, a, "confirm")}>
+            {busyAction === a.id ? "..." : "Tasdiqlash"}
+          </button>
+          <button className="da-btn" disabled={busyAction !== null} onClick={() => actOn(m.id, a, "cancel")}>
+            Bekor qilish
+          </button>
+        </div>
+      ) : (
+        <div className={"da-action-st " + a.status}>
+          {ACTION_STATUS[a.status] || a.status}
+          {a.status === "failed" && a.result && a.result.error ? ": " + a.result.error : ""}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderPhoto = (empId) => {
+    const st = photo[empId];
+    if (st === "ok") return <div className="da-action-st done">✓ Rasm saqlandi, yuz bazaga qo'shildi</div>;
+    return (
+      <div className="da-action-btns">
+        <button
+          className="da-btn ok"
+          disabled={st === "uploading"}
+          onClick={() => {
+            photoTarget.current = empId;
+            fileRef.current && fileRef.current.click();
+          }}
+        >
+          {st === "uploading" ? "Yuklanmoqda..." : "📷 Yuz rasmini yuklash"}
+        </button>
+        {st && st !== "uploading" && <span className="da-err-inline">{st}</span>}
+      </div>
+    );
+  };
+
   return (
     <div className="da-root">
       <style>{CSS}</style>
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png" style={{ display: "none" }} onChange={onPhoto} />
       {!open && (
         <button className="da-fab" onClick={() => setOpen(true)} aria-label="AI yordamchini ochish">
           <Robot />
         </button>
       )}
       {open && (
-        <div className="da-overlay" role="dialog" aria-modal="true" aria-label="DavAktiv yordamchisi">
-          <div className="da-top">
+        <div className={"da-overlay" + (closing ? " da-closing" : "")} role="dialog" aria-modal="true" aria-label="DavAktiv yordamchisi">
+          <div className="da-top da-in" style={{ animationDelay: ".18s" }}>
             <div className="da-left">
               {messages.length > 0 && (
-                <button className="da-new" onClick={() => setMessages([])}>
-                  Yangi suhbat
+                <button className="da-new" onClick={newChat}>
+                  + Yangi suhbat
                 </button>
               )}
             </div>
@@ -257,30 +405,40 @@ export default function AgentWidget() {
               <span className="da-dot" />
               DavAktiv yordamchisi
             </div>
-            <button className="da-close" onClick={() => setOpen(false)} aria-label="Yopish">
+            <button className="da-close" onClick={close} aria-label="Yopish">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M3 3l12 12M15 3L3 15" />
               </svg>
             </button>
           </div>
-          <div className="da-scroll">
+          <div className="da-scroll da-in" style={{ animationDelay: ".26s" }}>
             <div className="da-wrap da-scroll-inner">
-              {messages.length === 0 && (
+              {loaded && messages.length === 0 && (
                 <div className="da-intro">
                   <h2 className="da-hello">Salom! Men DavAktiv yordamchisiman 👋</h2>
-                  <p className="da-sub">Xodimlar davomati haqida so'rang — ma'lumotlar bazasidan topib beraman.</p>
+                  <p className="da-sub">
+                    Davomat haqida so'rang, hisobot so'rang yoki xodim qo'shish, o'zgartirish, o'chirishni buyuring.
+                  </p>
                   <div className="da-chips">
-                    {SUGGESTIONS.map((s) => (
-                      <button key={s} className="da-chip" onClick={() => send(s)}>
+                    {SUGGESTIONS.concat(SUGGESTIONS_EXTRA).map((s, i) => (
+                      <button key={s} className="da-chip da-in" style={{ animationDelay: 0.32 + i * 0.05 + "s" }} onClick={() => send(s)}>
                         {s}
                       </button>
                     ))}
                   </div>
                 </div>
               )}
-              {messages.map((m, i) => (
-                <div key={i} className={"da-msg " + m.role}>
+              {messages.map((m) => (
+                <div key={m.id} className={"da-msg da-pop " + (m.role === "user" ? "user" : "bot") + (m.error ? " err" : "")}>
                   <RichText text={m.text} />
+                  {(m.actions || []).map((a) => renderAction(m, a))}
+                  {(m.files || []).map((f) => (
+                    <button key={f.name} className="da-file" onClick={() => download(f)}>
+                      <span>📊 {f.title}</span>
+                      <span className="da-file-dl">Yuklab olish ↓</span>
+                    </button>
+                  ))}
+                  {m.done_action && m.done_action.action === "add_employee" && renderPhoto(m.done_action.employee_id)}
                 </div>
               ))}
               {loading && (
@@ -295,7 +453,7 @@ export default function AgentWidget() {
               <div ref={endRef} />
             </div>
           </div>
-          <div className="da-wrap da-foot">
+          <div className="da-wrap da-foot da-in" style={{ animationDelay: ".34s" }}>
             <form
               className="da-bar"
               onSubmit={(e) => {
@@ -319,7 +477,7 @@ export default function AgentWidget() {
               </button>
             </form>
           </div>
-          <div className="da-chat-robot">
+          <div className="da-chat-robot da-robot-in">
             <Robot thinking={loading} />
           </div>
         </div>
@@ -399,5 +557,37 @@ const CSS = `
 .da-chat-robot{position:absolute;bottom:22px;left:calc(50% + 483px);width:92px;pointer-events:none}
 @media (max-width:1260px){.da-chat-robot{display:none}}
 @media (max-width:520px){.da-pill{display:none}.da-top{grid-template-columns:1fr auto}}
+.da-overlay.da-closing{animation:da-unreveal .42s cubic-bezier(.6,0,.8,.2) forwards}
+@keyframes da-unreveal{
+  from{clip-path:circle(150% at calc(100% - 60px) calc(100% - 70px))}
+  to{clip-path:circle(0 at calc(100% - 60px) calc(100% - 70px))}
+}
+.da-in{opacity:0;animation:da-fade-up .5s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes da-fade-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.da-pop{animation:da-pop .28s ease-out}
+@keyframes da-pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.da-robot-in{animation:da-robot-fly .7s cubic-bezier(.2,1.3,.4,1) both;animation-delay:.2s}
+@keyframes da-robot-fly{from{opacity:0;transform:translate(160px,140px) rotate(25deg) scale(.6)}to{opacity:1;transform:none}}
+.da-fab{animation:da-fab-in .5s cubic-bezier(.2,1.3,.4,1)}
+@keyframes da-fab-in{from{opacity:0;transform:scale(.4) translateY(30px)}to{opacity:1;transform:none}}
+.da-fab:active{transform:scale(.92)}
+.da-msg.err{color:#ffc2c2}
+.da-action{margin-top:10px;padding:12px 14px;border-radius:14px;border:1px solid rgba(92,225,255,.4);background:rgba(92,225,255,.08);font-size:15px}
+.da-action.danger{border-color:rgba(255,120,120,.5);background:rgba(255,90,90,.1)}
+.da-action-text{white-space:pre-wrap}
+.da-action-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.da-btn{padding:8px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:none;color:#fff;font:inherit;font-size:14px;cursor:pointer;transition:background .15s,opacity .15s}
+.da-btn:hover:not(:disabled){background:rgba(255,255,255,.14)}
+.da-btn.ok{background:${T.mid};border-color:${T.mid};font-weight:600}
+.da-btn.ok:hover:not(:disabled){background:${T.light}}
+.da-action.danger .da-btn.ok{background:#e0524f;border-color:#e0524f}
+.da-btn:disabled{opacity:.5;cursor:default}
+.da-action-st{margin-top:8px;font-size:14px;font-weight:600;color:rgba(255,255,255,.7)}
+.da-action-st.done{color:${T.eye}}
+.da-action-st.failed{color:#ffb0b0}
+.da-err-inline{font-size:13px;color:#ffb0b0}
+.da-file{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;border:1px solid rgba(92,225,255,.4);background:rgba(92,225,255,.1);color:#fff;font:inherit;font-size:15px;cursor:pointer;text-align:left}
+.da-file:hover{background:rgba(92,225,255,.2)}
+.da-file-dl{flex:none;color:${T.eye};font-weight:600}
 @media (prefers-reduced-motion:reduce){.da-root *{animation:none!important;transition:none!important}}
 `;
