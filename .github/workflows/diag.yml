@@ -1,0 +1,18 @@
+name: diag
+on:
+  push:
+    branches: [deploy-diag]
+jobs:
+  diag:
+    runs-on: self-hosted
+    steps:
+      - run: |
+          set +e
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          echo "== whoami"; whoami; echo HOME=$HOME
+          echo "== autoupdate.sh"; cat -A /home/davaktiv/autoupdate.sh
+          echo "== git repos"; find /home/davaktiv -maxdepth 4 -name .git -type d 2>/dev/null
+          echo "== services"; systemctl --user list-units --all 'davaktiv*' --no-pager; systemctl --user list-timers --all --no-pager | grep -i dav
+          echo "== processes"; ps -eo pid,args | grep -E "uvicorn|serve|caddy|cloudflared|node" | grep -v grep
+          echo "== deploy.log"; tail -30 ~/deploy.log 2>/dev/null
+          find /home/davaktiv -maxdepth 4 -name .git -type d 2>/dev/null | while read g; do d=$(dirname "$g"); echo "== repo $d"; git -C "$d" log --oneline -1; git -C "$d" branch --show-current; git -C "$d" status --short | head -10; done
