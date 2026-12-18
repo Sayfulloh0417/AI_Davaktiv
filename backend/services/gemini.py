@@ -49,6 +49,10 @@ class AgentUnavailable(Exception):
     pass
 
 
+class AgentStopped(Exception):
+    """Foydalanuvchi "to'xtatish" tugmasini bosdi."""
+
+
 def _http() -> httpx.AsyncClient:
     global _client
     if _client is None:
@@ -104,7 +108,7 @@ def system_prompt(lang: str, can_write: bool, channel: str = "panel") -> str:
 
 
 async def run_agent(history: List[dict], message: str, ctx: agent_tools.ToolContext,
-                    lang: str = "uz", channel: str = "panel") -> str:
+                    lang: str = "uz", channel: str = "panel", should_stop=None) -> str:
     """history: [{"role": "user"|"assistant", "text": ...}] (eskidan yangiga)."""
     if not settings.gemini_api_key:
         raise AgentUnavailable("Gemini API kaliti sozlanmagan (.env: GEMINI_API_KEY)")
@@ -127,7 +131,12 @@ async def run_agent(history: List[dict], message: str, ctx: agent_tools.ToolCont
         models.insert(0, _preferred["model"])
     model_idx = 0
     started = time.time()
+    def check_stop():
+        if should_stop and should_stop():
+            raise AgentStopped()
+
     for _step in range(MAX_STEPS):
+        check_stop()
         data = None
         while model_idx < len(models):
             model = models[model_idx]
@@ -144,6 +153,7 @@ async def run_agent(history: List[dict], message: str, ctx: agent_tools.ToolCont
                 model_idx += 1
                 continue
             logger.info(f"Gemini {model}: HTTP {r.status_code}, {time.time() - t0:.1f}s")
+            check_stop()
             if r.status_code == 400 and tc and "think" in r.text.lower():
                 _no_thinking_cfg.add(model)       # shu model bilan sozlamasiz qayta urinamiz
                 continue

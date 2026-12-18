@@ -29,6 +29,13 @@ class ChatIn(BaseModel):
     lang: str = "uz"
 
 
+class RenameIn(BaseModel):
+    title: str
+
+
+_stop_flags: dict = {}      # conversation_id -> True (foydalanuvchi to'xtatdi)
+
+
 def _role(user: User) -> str:
     return str(getattr(user.role, "value", user.role)).lower()
 
@@ -113,6 +120,9 @@ def get_conversation(db: Session = Depends(get_db), user: User = Depends(get_cur
 
 @router.post("/conversation/new")
 def new_conversation(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    cur = active_conversation(db, user, create=False)
+    if cur and not db.query(AgentMessage).filter(AgentMessage.conversation_id == cur.id).first():
+        return {**conversation_payload(db, cur), "can_write": can_write(user)}   # bo'sh suhbat qayta ishlatiladi
     (db.query(AgentConversation)
      .filter(AgentConversation.user_id == user.id, AgentConversation.is_active == True)
      .update({"is_active": False}, synchronize_session=False))
@@ -135,10 +145,16 @@ async def chat(body: ChatIn, db: Session = Depends(get_db), user: User = Depends
 
     ctx = agent_tools.ToolContext(db=db, user=user, conversation_id=conv.id, can_write=can_write(user))
     error = False
+    _stop_flags.pop(conv.id, None)
     try:
-        reply = await gemini.run_agent(history, message, ctx, lang=body.lang[:2].lower())
+        reply = await gemini.run_agent(history, message, ctx, lang=body.lang[:2].lower(),
+                                       should_stop=lambda: _stop_flags.get(conv.id, False))
     except gemini.AgentUnavailable as e:
         reply, error = str(e), True
+    except gemini.AgentStopped:
+        _stop_flags.pop(conv.id, None)
+        m = save_message(db, conv, "assistant", "⏹ To'xtatildi.", {"stopped": True})
+        return {"conversation_id": conv.id, "reply": m.text, "message": _msg_out(m, {})}
 
     meta = {}
     if ctx.actions:
@@ -149,6 +165,73 @@ async def chat(body: ChatIn, db: Session = Depends(get_db), user: User = Depends
         meta["error"] = True
     m = save_message(db, conv, "assistant", reply, meta or None)
     return {"conversation_id": conv.id, "reply": reply, "message": _msg_out(m, {})}
+
+
+@router.post("/stop")
+def stop(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conv = active_conversation(db, user, create=False)
+    if conv:
+        _stop_flags[conv.id] = True
+    return {"ok": True}
+
+
+# ── Suhbatlar ro'yxati (yon panel) ───────────────────────────────────────────
+def _own_conv(db: Session, conv_id: int, user: User) -> AgentConversation:
+    conv = db.get(AgentConversation, conv_id)
+    if not conv or conv.user_id != user.id:
+        raise HTTPException(404, "Suhbat topilmadi")
+    return conv
+
+
+@router.get("/conversations")
+def list_conversations(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from sqlalchemy import func
+    counts = dict(db.query(AgentMessage.conversation_id, func.count(AgentMessage.id))
+                  .join(AgentConversation, AgentConversation.id == AgentMessage.conversation_id)
+                  .filter(AgentConversation.user_id == user.id)
+                  .group_by(AgentMessage.conversation_id).all())
+    convs = (db.query(AgentConversation).filter(AgentConversation.user_id == user.id)
+             .order_by(AgentConversation.updated_at.desc(), AgentConversation.id.desc()).limit(200).all())
+    return {"conversations": [{
+        "id": c.id, "title": c.title or "Yangi suhbat", "current": bool(c.is_active),
+        "messages": counts.get(c.id, 0),
+        "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+    } for c in convs if counts.get(c.id, 0) > 0 or c.is_active]}
+
+
+@router.post("/conversations/{conv_id}/open")
+def open_conversation(conv_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conv = _own_conv(db, conv_id, user)
+    (db.query(AgentConversation)
+     .filter(AgentConversation.user_id == user.id, AgentConversation.is_active == True,
+             AgentConversation.id != conv.id)
+     .update({"is_active": False}, synchronize_session=False))
+    conv.is_active = True
+    db.commit()
+    return {**conversation_payload(db, conv), "can_write": can_write(user)}
+
+
+@router.patch("/conversations/{conv_id}")
+def rename_conversation(conv_id: int, body: RenameIn, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    conv = _own_conv(db, conv_id, user)
+    title = body.title.strip()[:120]
+    if not title:
+        raise HTTPException(400, "Nom bo'sh bo'lmasin")
+    conv.title = title
+    db.commit()
+    return {"ok": True, "id": conv.id, "title": conv.title}
+
+
+@router.delete("/conversations/{conv_id}")
+def delete_conversation(conv_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conv = _own_conv(db, conv_id, user)
+    was_current = bool(conv.is_active)
+    db.query(AgentMessage).filter(AgentMessage.conversation_id == conv.id).delete(synchronize_session=False)
+    db.query(AgentPendingAction).filter(AgentPendingAction.conversation_id == conv.id).delete(synchronize_session=False)
+    db.delete(conv)
+    db.commit()
+    return {"ok": True, "was_current": was_current}
 
 
 def _get_action(db: Session, action_id: int, user: User) -> AgentPendingAction:

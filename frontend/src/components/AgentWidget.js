@@ -207,7 +207,11 @@ export default function AgentWidget() {
   const [busyAction, setBusyAction] = useState(null);
   const [photo, setPhoto] = useState({});
   const [pick, setPick] = useState({});
-  const [waitSec, setWaitSec] = useState(0); // {actionId: {file, url}} tasdiqdan oldin tanlangan yuz rasmi
+  const [waitSec, setWaitSec] = useState(0);
+  const [convs, setConvs] = useState([]);
+  const [sideOpen, setSideOpen] = useState(() => window.innerWidth > 900);
+  const [editing, setEditing] = useState(null); // {id, title}
+  const abortRef = useRef(null); // {actionId: {file, url}} tasdiqdan oldin tanlangan yuz rasmi
   const inputRef = useRef(null);
   const endRef = useRef(null);
   const fileRef = useRef(null);
@@ -224,15 +228,25 @@ export default function AgentWidget() {
   }, []);
 
   // Suhbat serverda saqlanadi: oyna yopilib ochilsa ham, sahifa yangilansa ham davom etadi
+  const loadConvs = useCallback(async () => {
+    try {
+      const { data } = await api.get("/api/agent/conversations");
+      setConvs(data.conversations || []);
+    } catch (e) {
+      /* ro'yxat yuklanmasa ham chat ishlayveradi */
+    }
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const { data } = await api.get("/api/agent/conversation");
       setMessages(data.messages || []);
       setLoaded(true);
+      loadConvs();
     } catch (e) {
       setMessages([errorMessage("Suhbatni yuklab bo'lmadi: " + errMsgOf(e))]);
     }
-  }, []);
+  }, [loadConvs]);
 
   useEffect(() => {
     if (!loading) return setWaitSec(0);
@@ -252,25 +266,83 @@ export default function AgentWidget() {
       setMessages((m) => [...m, { id: tmpId--, role: "user", text }]);
       setInput("");
       setLoading(true);
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
       try {
         const lang = localStorage.getItem("lang") || "uz";
-        const { data } = await api.post("/api/agent/chat", { message: text, lang });
+        const { data } = await api.post("/api/agent/chat", { message: text, lang }, { signal: ctrl.signal });
         setMessages((m) => [...m, data.message]);
       } catch (e) {
-        setMessages((m) => [...m, errorMessage(e.response ? errMsgOf(e) : "Serverga ulanib bo'lmadi. Internet aloqasini yoki server holatini tekshiring.")]);
+        if (ctrl.signal.aborted) {
+          setMessages((m) => [...m, { id: tmpId--, role: "assistant", text: "⏹ To'xtatildi.", stopped: true }]);
+        } else {
+          setMessages((m) => [...m, errorMessage(e.response ? errMsgOf(e) : "Serverga ulanib bo'lmadi. Internet aloqasini yoki server holatini tekshiring.")]);
+        }
       }
+      abortRef.current = null;
       setLoading(false);
+      loadConvs();
     },
-    [loading]
+    [loading, loadConvs]
   );
+
+  const stop = () => {
+    if (!abortRef.current) return;
+    abortRef.current.abort();
+    api.post("/api/agent/stop").catch(() => {});
+  };
+
+  const openConv = async (id) => {
+    if (loading || editing) return;
+    try {
+      const { data } = await api.post(`/api/agent/conversations/${id}/open`);
+      setMessages(data.messages || []);
+      setPhoto({});
+      setPick({});
+      if (window.innerWidth <= 900) setSideOpen(false);
+      loadConvs();
+    } catch (e) {
+      setMessages((m) => [...m, errorMessage(errMsgOf(e))]);
+    }
+  };
+
+  const saveTitle = async () => {
+    if (!editing) return;
+    const { id, title } = editing;
+    setEditing(null);
+    if (!title.trim()) return;
+    try {
+      await api.patch(`/api/agent/conversations/${id}`, { title });
+      loadConvs();
+    } catch (e) {
+      setMessages((m) => [...m, errorMessage(errMsgOf(e))]);
+    }
+  };
+
+  const deleteConv = async (c) => {
+    if (loading) return;
+    if (!window.confirm(`"${c.title}" suhbatini o'chirasizmi? Uni qaytarib bo'lmaydi.`)) return;
+    try {
+      const { data } = await api.delete(`/api/agent/conversations/${c.id}`);
+      if (data.was_current) {
+        const r = await api.get("/api/agent/conversation");
+        setMessages(r.data.messages || []);
+      }
+      loadConvs();
+    } catch (e) {
+      setMessages((m) => [...m, errorMessage(errMsgOf(e))]);
+    }
+  };
 
   const newChat = async () => {
     if (loading) return;
-    if (messages.length && !window.confirm("Joriy suhbat yopilib, yangisi boshlanadi. Davom etasizmi?")) return;
     try {
       const { data } = await api.post("/api/agent/conversation/new");
       setMessages(data.messages || []);
       setPhoto({});
+      setPick({});
+      loadConvs();
+      if (window.innerWidth <= 900) setSideOpen(false);
       inputRef.current && inputRef.current.focus();
     } catch (e) {
       setMessages((m) => [...m, errorMessage(errMsgOf(e))]);
@@ -452,11 +524,19 @@ export default function AgentWidget() {
         <div className={"da-overlay" + (closing ? " da-closing" : "")} role="dialog" aria-modal="true" aria-label="DavAktiv yordamchisi">
           <div className="da-top da-in" style={{ animationDelay: ".18s" }}>
             <div className="da-left">
-              {messages.length > 0 && (
-                <button className="da-new" onClick={newChat}>
-                  + Yangi suhbat
-                </button>
-              )}
+              <button
+                className="da-icon-btn"
+                onClick={() => setSideOpen((v) => !v)}
+                aria-label="Suhbatlar ro'yxati"
+                title="Suhbatlar ro'yxati"
+              >
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M3 4.5h12M3 9h12M3 13.5h12" />
+                </svg>
+              </button>
+              <button className="da-new" onClick={newChat} disabled={loading}>
+                + Yangi suhbat
+              </button>
             </div>
             <div className="da-pill">
               <span className="da-dot" />
@@ -468,6 +548,69 @@ export default function AgentWidget() {
               </svg>
             </button>
           </div>
+          <div className="da-body">
+          <aside className={"da-side" + (sideOpen ? " open" : "")}>
+            <div className="da-side-title">Suhbatlar</div>
+            <div className="da-side-list">
+              {convs.length === 0 && <div className="da-side-empty">Hali suhbat yo'q</div>}
+              {convs.map((c) => (
+                <div
+                  key={c.id}
+                  className={"da-conv" + (c.current ? " current" : "")}
+                  onClick={() => !c.current && openConv(c.id)}
+                  title={c.title}
+                >
+                  {editing && editing.id === c.id ? (
+                    <input
+                      className="da-conv-edit"
+                      autoFocus
+                      value={editing.title}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setEditing({ id: c.id, title: e.target.value })}
+                      onBlur={saveTitle}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveTitle();
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setEditing(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <div className="da-conv-main">
+                        <div className="da-conv-title">{c.title}</div>
+                        <div className="da-conv-date">
+                          {c.updated_at ? new Date(c.updated_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}
+                        </div>
+                      </div>
+                      <div className="da-conv-tools">
+                        <button
+                          title="Nomini o'zgartirish"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing({ id: c.id, title: c.title });
+                          }}
+                        >
+                          ✎
+                        </button>
+                        <button
+                          title="O'chirish"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteConv(c);
+                          }}
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          </aside>
+          <div className="da-main">
           <div className="da-scroll da-in" style={{ animationDelay: ".26s" }}>
             <div className="da-wrap da-scroll-inner">
               {loaded && messages.length === 0 && (
@@ -531,13 +674,23 @@ export default function AgentWidget() {
                 aria-label="Savol"
                 autoComplete="off"
               />
-              <button className="da-send" type="submit" disabled={!input.trim() || loading} aria-label="Yuborish">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 2L11 13" />
-                  <path d="M22 2l-7 20-4-9-9-4 20-7z" />
-                </svg>
-              </button>
+              {loading ? (
+                <button className="da-send da-stop" type="button" onClick={stop} aria-label="To'xtatish" title="To'xtatish">
+                  <svg width="14" height="14" viewBox="0 0 14 14">
+                    <rect x="1" y="1" width="12" height="12" rx="2.5" fill="currentColor" />
+                  </svg>
+                </button>
+              ) : (
+                <button className="da-send" type="submit" disabled={!input.trim()} aria-label="Yuborish">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M22 2L11 13" />
+                    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+                  </svg>
+                </button>
+              )}
             </form>
+          </div>
+          </div>
           </div>
           <div className="da-chat-robot da-robot-in">
             <Robot thinking={loading} />
@@ -653,6 +806,31 @@ const CSS = `
 .da-photo-hint{margin-top:4px;font-size:12.5px;color:rgba(255,255,255,.6)}
 .da-typing{align-items:center}
 .da-wait{margin-left:8px;font-size:14px;color:rgba(255,255,255,.65);animation:da-pop .3s ease-out}
+.da-left{display:flex;align-items:center;gap:10px}
+.da-icon-btn{width:40px;height:40px;border-radius:12px;border:0;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;display:grid;place-items:center;transition:background .15s}
+.da-icon-btn:hover{background:rgba(255,255,255,.22)}
+.da-new:disabled{opacity:.5;cursor:default}
+.da-body{flex:1;min-height:0;display:flex;position:relative}
+.da-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.da-side{width:0;overflow:hidden;flex:none;display:flex;flex-direction:column;border-right:1px solid transparent;transition:width .3s cubic-bezier(.2,.8,.2,1),border-color .3s}
+.da-side.open{width:280px;border-right-color:rgba(255,255,255,.12)}
+.da-side-title{padding:6px 20px 10px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:rgba(255,255,255,.55);white-space:nowrap}
+.da-side-list{flex:1;overflow-y:auto;padding:0 10px 16px;min-width:280px}
+.da-side-empty{padding:8px 10px;font-size:14px;color:rgba(255,255,255,.5)}
+.da-conv{display:flex;align-items:center;gap:6px;padding:9px 10px;border-radius:12px;cursor:pointer;transition:background .15s;margin-bottom:2px}
+.da-conv:hover{background:rgba(255,255,255,.09)}
+.da-conv.current{background:rgba(92,225,255,.16);cursor:default}
+.da-conv-main{flex:1;min-width:0}
+.da-conv-title{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.da-conv-date{font-size:12px;color:rgba(255,255,255,.5);margin-top:2px}
+.da-conv-tools{display:flex;gap:2px;opacity:0;transition:opacity .15s}
+.da-conv:hover .da-conv-tools,.da-conv.current .da-conv-tools{opacity:1}
+.da-conv-tools button{width:28px;height:28px;border:0;border-radius:8px;background:none;color:#fff;cursor:pointer;font-size:14px}
+.da-conv-tools button:hover{background:rgba(255,255,255,.15)}
+.da-conv-edit{width:100%;padding:6px 8px;border-radius:8px;border:1px solid ${T.eye};background:rgba(0,0,0,.2);color:#fff;font:inherit;font-size:14px;outline:none}
+.da-stop{background:#e0524f;animation:da-pop .2s ease-out}
+.da-stop:hover{background:#f06663!important}
+@media (max-width:900px){.da-side.open{position:absolute;left:0;top:0;bottom:0;z-index:2;background:${T.bg2};box-shadow:8px 0 30px rgba(0,0,0,.35)}}
 .da-err-inline{font-size:13px;color:#ffb0b0}
 .da-file{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;border:1px solid rgba(92,225,255,.4);background:rgba(92,225,255,.1);color:#fff;font:inherit;font-size:15px;cursor:pointer;text-align:left}
 .da-file:hover{background:rgba(92,225,255,.2)}
