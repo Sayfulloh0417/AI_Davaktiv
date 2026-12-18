@@ -16,6 +16,24 @@ main() {
 
   cd "$REPO" || return 1
   ts() { date '+%F %T'; }
+  local NOTES=""
+  note() { NOTES="${NOTES}"$'\n'"$1"; }
+
+  # Telegramga xabar: backend/.env dagi TELEGRAM_BOT_TOKEN va
+  # TELEGRAM_DEPLOY_CHAT_ID (bo'lmasa TELEGRAM_ALERT_CHAT_ID, so'ng TELEGRAM_CHANNEL_ID).
+  # DEPLOY_NOTIFY=0 bo'lsa yuborilmaydi. .env faqat o'qiladi, bajarilmaydi.
+  envval() { grep -E "^$1=" "$REPO/backend/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
+  tg_notify() {
+    [ "$(envval DEPLOY_NOTIFY)" = "0" ] && return 0
+    local token chat
+    token=$(envval TELEGRAM_BOT_TOKEN)
+    chat=$(envval TELEGRAM_DEPLOY_CHAT_ID); [ -z "$chat" ] && chat=$(envval TELEGRAM_ALERT_CHAT_ID)
+    [ -z "$chat" ] && chat=$(envval TELEGRAM_CHANNEL_ID)
+    [ -z "$token" ] || [ -z "$chat" ] && return 0
+    curl -fs -m 15 -o /dev/null "https://api.telegram.org/bot${token}/sendMessage" \
+      --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" \
+      || echo "$(ts) telegramga deploy xabari yuborilmadi"
+  }
 
   git fetch -q origin main || { echo "$(ts) fetch xato (internet yo'qmi?)"; return 0; }
   local OLD NEW
@@ -56,9 +74,11 @@ main() {
       echo "$NEW" > "$BAD"
       git checkout -q -f -B main "$OLD"
       systemctl --user restart davaktiv-backend
+      tg_notify "⚠️ Server yangilanishi XATO: ${NEW:0:7} ($(git log -1 --format=%s "$NEW" 2>/dev/null))"$'\n'"Backend ishga tushmadi, eski versiyaga (${OLD:0:7}) qaytildi. Jurnal: ~/deploy.log"
       return 1
     fi
     echo "$(ts) backend ishlayapti"
+    note "✅ Backend qayta ishga tushdi"
   fi
 
   # ── Eski frontend (3000) ─────────────────────────────────────────────────
@@ -81,13 +101,16 @@ main() {
       rm -rf frontend-new/dist && mv frontend-new/dist-new frontend-new/dist
       rm -rf frontend/build && cp -r frontend-new/dist frontend/build
       echo "$(ts) frontend-new tayyor"
+      note "✅ Panel (frontend) yangilandi"
     else
       echo "$(ts) frontend-new build xato (eski dist saqlandi)"
+      note "⚠️ Panel yig'ilmadi, eski versiyasi ishlayapti"
     fi
   fi
 
   has '^deploy/' && echo "$(ts) deploy/ o'zgardi: kerak bo'lsa 'bash deploy/setup-server.sh' ni qayta ishga tushiring"
   echo "$(ts) tayyor: ${NEW:0:7}"
+  tg_notify "🔄 Server yangilandi: ${OLD:0:7} → ${NEW:0:7}"$'\n'"$(git log --format='• %s' "$OLD..$NEW" 2>/dev/null | head -5)${NOTES}"$'\n'"🕐 $(date '+%d.%m.%Y %H:%M')"
   return 0
 }
 main "$@"
