@@ -90,7 +90,13 @@ export default function App() {
     return DEFAULT_CONFIG.mode === 'live' ? null : PREVIEW_USER;
   });
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Standart: yon panel yashirin, sichqoncha chap chetga borganda chiqadi
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem('davaktiv_sidebar_pinned') !== '1'
+  );
+  useEffect(() => {
+    localStorage.setItem('davaktiv_sidebar_pinned', sidebarCollapsed ? '0' : '1');
+  }, [sidebarCollapsed]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);

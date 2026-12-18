@@ -332,3 +332,7 @@
 .da-fab:active{transform:scale(.92)}
 @media (max-width:640px){.da-fab{width:64px;right:12px;bottom:8px}}
 @media (prefers-reduced-motion:reduce){.da-robot *,.da-fab{animation:none!important}}
+
+/* Yon panel chap chetidagi tutqich (avtomatik yashirish rejimi) */
+.sidebar-edge::after{content:"";position:absolute;left:3px;top:50%;height:72px;width:4px;margin-top:-36px;border-radius:4px;background:#94a3b8;opacity:.55;transition:all .2s}
+.sidebar-edge:hover::after{background:#4f46e5;opacity:1;height:110px;margin-top:-55px}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -47,6 +47,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSignOut,
 }) => {
   const t = useT(lang);
+  // Avtomatik yashirish: sichqoncha ekranning chap chetiga borganda panel chiqadi,
+  // paneldan o'ngga chiqib ketganda yana yashirinadi
+  const [peek, setPeek] = useState(false);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const show = () => {
+    window.clearTimeout(hideTimer.current);
+    setPeek(true);
+  };
+  const hide = (ms = 250) => {
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setPeek(false), ms);
+  };
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  useEffect(() => {
+    if (!collapsed) setPeek(false);
+  }, [collapsed]);
 
   const primaryNav: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'dashboard', label: t('nav_dashboard'), icon: LayoutDashboard },
@@ -64,10 +80,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleSelect = (tab: NavTab) => {
     onSelectTab(tab);
     onCloseMobile();
+    setPeek(false);
   };
 
   const renderRail = (isMobile: boolean) => {
-    const isCollapsed = collapsed && !isMobile;
+    // collapsed = avtomatik yashirish rejimi: panel to'liq ko'rinishda chapdan suzib chiqadi
+    const isCollapsed = false;
 
     return (
       <div className="flex h-full flex-col justify-between border-r border-indigo-200/70 bg-white/80 backdrop-blur-xl dark:border-indigo-500/20 dark:bg-[#0D1528]/82">
@@ -110,10 +128,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                aria-label={isCollapsed ? 'Panelni yoyish' : 'Panelni yig‘ish'}
+                aria-label={collapsed ? 'Panelni qadab qo‘yish' : 'Panelni avtomatik yashirish'}
+                title={collapsed ? 'Panelni qadab qo‘yish' : 'Avtomatik yashirish (sichqoncha chapga borganda chiqadi)'}
                 className="hidden h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 lg:flex dark:text-slate-400 dark:hover:bg-indigo-500/15 dark:hover:text-sky-300"
               >
-                {isCollapsed ? (
+                {collapsed ? (
                   <PanelLeftOpen className="h-4 w-4" />
                 ) : (
                   <PanelLeftClose className="h-4 w-4" />
@@ -238,13 +257,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      <aside
-        className={`hidden shrink-0 transition-[width] duration-200 lg:block ${
-          collapsed ? 'w-[68px]' : 'w-[244px]'
-        }`}
-      >
-        <div className="sticky top-0 h-screen">{renderRail(false)}</div>
-      </aside>
+      {collapsed ? (
+        <>
+          <div
+            className="sidebar-edge fixed inset-y-0 left-0 z-40 hidden w-3.5 cursor-pointer lg:block"
+            onMouseEnter={show}
+            onMouseLeave={() => hide(400)}
+            onClick={show}
+            aria-hidden="true"
+          />
+          <aside
+            className={`fixed inset-y-3 left-3 z-50 hidden w-[256px] overflow-hidden rounded-2xl shadow-2xl shadow-indigo-900/20 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] lg:block ${
+              peek ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-[calc(100%+24px)] opacity-0'
+            }`}
+            onMouseEnter={show}
+            onMouseLeave={() => hide()}
+          >
+            {renderRail(false)}
+          </aside>
+        </>
+      ) : (
+        <aside className="hidden w-[244px] shrink-0 lg:block">
+          <div className="sticky top-0 h-screen">{renderRail(false)}</div>
+        </aside>
+      )}
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
