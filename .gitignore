@@ -25,3 +25,7 @@ project_dump*.txt
 backend/students_data.json
 backups/
 agent_reports/
+
+# Yangi panel rasmlari va animatsiya kadrlari (kerak)
+!frontend-new/src/assets/images/*.png
+!frontend-new/src/assets/images/*.jpg
