@@ -443,7 +443,6 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        onOpenAssistant={() => setAssistantOpen(true)}
         onSignOut={() => setUser(null)}
       />
 

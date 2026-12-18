@@ -7,7 +7,6 @@ import {
   Video,
   Settings,
   HelpCircle,
-  MessageSquare,
   LogOut,
   Sun,
   Moon,
@@ -30,7 +29,6 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  onOpenAssistant: () => void;
   onSignOut: () => void;
 }
 
@@ -46,7 +44,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
-  onOpenAssistant,
   onSignOut,
 }) => {
   const t = useT(lang);
@@ -179,20 +176,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
 
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAssistant();
-                onCloseMobile();
-              }}
-              title={isCollapsed ? t('nav_assistant') : undefined}
-              className={`mt-2 flex w-full items-center gap-3 rounded-lg bg-gradient-to-r from-indigo-600 via-blue-600 to-teal-600 px-3 py-2 text-[13.5px] font-semibold whitespace-nowrap text-white shadow-sm shadow-indigo-500/25 transition-all hover:brightness-110 ${
-                isCollapsed ? 'justify-center px-2' : ''
-              }`}
-            >
-              <MessageSquare className="h-4 w-4 shrink-0" />
-              {!isCollapsed && <span className="truncate">{t('nav_assistant')}</span>}
-            </button>
           </nav>
         </div>
 
