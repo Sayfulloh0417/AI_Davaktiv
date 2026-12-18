@@ -4,7 +4,9 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+import io
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -161,13 +163,27 @@ def _get_action(db: Session, action_id: int, user: User) -> AgentPendingAction:
     return a
 
 
-def _execute(db: Session, a: AgentPendingAction, user: User) -> dict:
+def _execute(db: Session, a: AgentPendingAction, user: User, photo=None) -> dict:
     from api import employees as emp_api
     p = json.loads(a.payload)
     if a.action == "add_employee":
+        # Yuz rasmi majburiy: rasmsiz xodimni kamera taniy olmaydi
+        if not photo:
+            raise HTTPException(400, "Xodimning yuz rasmini tanlang: rasmsiz kamera uni taniy olmaydi")
         data = emp_api.EmployeeIn(**{k: v for k, v in p.items() if k in emp_api.EmployeeIn.model_fields})
         emp = emp_api.create_employee(data, db, user)
-        return {"employee_id": emp.id, "full_name": emp.full_name}
+        try:
+            emp_api.upload_photo(emp.id, UploadFile(file=io.BytesIO(photo[0]), filename=photo[1]), db, user)
+        except Exception as e:
+            # Rasmda yuz topilmasa, xodim qo'shilmagan hisoblanadi
+            db.rollback()
+            emp = db.get(emp_api.Employee, emp.id)
+            if emp:
+                emp.is_active = False
+                db.commit()
+            detail = e.detail if isinstance(e, HTTPException) else "Rasmni saqlab bo'lmadi"
+            raise HTTPException(400, f"Rasm qabul qilinmadi: {detail}. Boshqa, yuz aniq ko'rinadigan rasm tanlang.")
+        return {"employee_id": emp.id, "full_name": emp.full_name, "photo": True}
     if a.action == "update_employee":
         emp = emp_api._get_or_404(db, p["employee_id"])
         if not emp.is_active:
@@ -187,20 +203,31 @@ def _execute(db: Session, a: AgentPendingAction, user: User) -> dict:
 
 
 DONE_TEXT = {
-    "add_employee": "✅ Xodim qo'shildi: {full_name} (#{employee_id}). Yuzni tanish uchun uning rasmini yuklang.",
+    "add_employee": "✅ Xodim qo'shildi: {full_name} (#{employee_id}). Yuz rasmi saqlandi, kamera endi uni taniydi.",
     "update_employee": "✅ Xodim ma'lumoti yangilandi: {full_name} (#{employee_id}).",
     "delete_employee": "🗑️ Xodim o'chirildi: {full_name} (#{employee_id}).",
 }
 
 
 @router.post("/actions/{action_id}/confirm")
-def confirm_action(action_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def confirm_action(action_id: int, photo: Optional[UploadFile] = File(None),
+                   db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if not can_write(user):
         raise HTTPException(403, "Bu amalni faqat admin tasdiqlay oladi")
     a = _get_action(db, action_id, user)
+    photo_data = None
+    if photo is not None:
+        raw = photo.file.read()
+        if raw:
+            photo_data = (raw, photo.filename or "face.jpg")
+    if a.action == "add_employee" and not photo_data:
+        # Amal ochiq qoladi: foydalanuvchi rasm tanlab qayta tasdiqlaydi
+        raise HTTPException(400, "Xodimning yuz rasmini tanlang: rasmsiz kamera uni taniy olmaydi")
     try:
-        result = _execute(db, a, user)
+        result = _execute(db, a, user, photo_data)
     except HTTPException as e:
+        if a.action == "add_employee" and e.status_code == 400 and str(e.detail).startswith("Rasm qabul"):
+            raise   # rasm yaroqsiz: amal ochiq qoladi, boshqa rasm bilan qayta urinish mumkin
         db.rollback()
         a = db.get(AgentPendingAction, action_id)
         a.status, a.result = "failed", json.dumps({"error": e.detail}, ensure_ascii=False)
@@ -211,7 +238,7 @@ def confirm_action(action_id: int, db: Session = Depends(get_db), user: User = D
     a.status, a.result = "done", json.dumps(result, ensure_ascii=False)
     db.commit()
     conv = db.get(AgentConversation, a.conversation_id)
-    text = DONE_TEXT[a.action].format(**result)
+    text = DONE_TEXT[a.action].format(**{k: v for k, v in result.items() if k != "photo"})
     meta = {"done_action": {"id": a.id, "action": a.action, **result}}
     m = save_message(db, conv, "assistant", text, meta)
     return {"ok": True, "result": result, "message": _msg_out(m, {})}

@@ -324,7 +324,8 @@ def _propose(ctx: ToolContext, action: str, payload: dict, summary: str) -> dict
     ctx.db.refresh(pa)
     ctx.actions.append({"id": pa.id, "action": action, "summary": summary, "status": "pending", "payload": payload})
     return {"status": "pending_confirmation", "action_id": pa.id, "summary": summary,
-            "note": "Amal hali BAJARILMADI. Foydalanuvchi oynadagi 'Tasdiqlash' tugmasini bosishi kerak."}
+            "note": "Amal hali BAJARILMADI. Foydalanuvchi oynadagi 'Tasdiqlash' tugmasini bosishi kerak."
+                    + (" Avval kartadagi 'Rasm tanlash' tugmasi bilan xodimning yuz rasmini yuklashi SHART." if action == "add_employee" else "")}
 
 
 EMP_FIELDS = ("full_name", "position", "phone", "employee_id_number",
@@ -454,7 +455,7 @@ TOOLS: Dict[str, dict] = {
     },
     "add_employee": {
         "fn": add_employee, "write": True,
-        "description": "Yangi xodim qo'shishni TAKLIF qiladi (admin tasdiqlagandan keyin bajariladi). Chaqirishdan oldin foydalanuvchidan kamida F.I.Sh. va lavozimni, so'ng telefon, xodim raqami, kelish/ketish vaqtini so'ra.",
+        "description": "Yangi xodim qo'shishni TAKLIF qiladi. Tasdiqlash kartasi chiqadi, unda admin xodimning yuz rasmini (majburiy) tanlab tasdiqlaydi. Chaqirishdan oldin F.I.Sh. va lavozimni, so'ng telefon, xodim raqami, kelish/ketish vaqtini so'ra.",
         "parameters": _obj(EMP_PROPS, ["full_name", "position"]),
     },
     "update_employee": {

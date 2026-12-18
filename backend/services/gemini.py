@@ -68,7 +68,7 @@ def system_prompt(lang: str, can_write: bool, channel: str = "panel") -> str:
         f"Hozir: {now:%Y-%m-%d %H:%M}, {WEEKDAYS_UZ[now.weekday()]}. 'Bugun', 'kecha', 'shu hafta', 'o'tgan oy' kabi iboralarni shu sanadan hisobla.",
         f"Javob tili: {LANG_NAME.get(lang, LANG_NAME['uz'])}. Agar foydalanuvchi boshqa tilda yozsa, o'sha tilda javob ber.",
         "Raqam va ro'yxatlarni faqat asboblardan olingan ma'lumotdan ol, o'zingdan to'qima. Ma'lumot bo'lmasa, ochiq ayt.",
-        "Javoblar qisqa va tushunarli bo'lsin. Ro'yxatlar uchun '•' belgisidan foydalan, kerak bo'lsa emoji (✅ ⚠️ ❌ 📊). Markdown jadval ishlatma.",
+        "Javoblar qisqa va tushunarli bo'lsin. Ro'yxatlar uchun '•' belgisidan foydalan, kerak bo'lsa emoji (✅ ⚠️ ❌ 📊). Formatlashdan faqat **qalin** ishlat: bitta yulduzcha (*), sarlavha (#) va jadval ishlatma.",
         "Kechikish kunning birinchi kirishi bo'yicha hisoblanadi; tushlikdan qaytish kechikish emas.",
         "Hisobot yoki fayl so'ralsa create_attendance_report asbobini chaqir.",
         "Telegramdagi oxirgi xabar so'ralsa get_telegram_messages ni chaqirib, xabar matnini to'liq va o'zgartirmasdan ko'rsat.",
@@ -77,10 +77,10 @@ def system_prompt(lang: str, can_write: bool, channel: str = "panel") -> str:
     if can_write:
         rules += [
             "Xodim qo'shish, o'zgartirish yoki o'chirish so'ralsa: avval yetishmayotgan ma'lumotni so'ra.",
-            "Yangi xodim uchun kerak: F.I.Sh. va lavozim (majburiy), telefon, xodim raqami, kelish va ketish vaqti (aytilmasa 09:00 va 18:00 ekanini ayt). Hammasini bir xabarda so'ra.",
+            "Yangi xodim uchun kerak: F.I.Sh. va lavozim (majburiy), telefon, xodim raqami, kelish va ketish vaqti (aytilmasa 09:00 va 18:00 ekanini ayt) va YUZ RASMI (majburiy, rasmsiz kamera xodimni taniy olmaydi). Hammasini bir xabarda so'ra.",
+            "Yuz rasmini chatga yozib bo'lmaydi: uni add_employee chaqirilgandan keyin chiqadigan tasdiqlash kartasidagi 'Rasm tanlash' tugmasi orqali kompyuterdan yuklashini ayt. Rasm tanlanmaguncha 'Tasdiqlash' tugmasi ishlamaydi.",
             "Ma'lumot yetarli bo'lgach tegishli asbobni chaqir. Asbob amalni darhol bajarmaydi: oynada 'Tasdiqlash' tugmasi chiqadi. Foydalanuvchiga tugmani bosishini ayt, 'bajarildi' dema.",
             "O'chirishda ism bir nechta xodimga mos kelsa, qaysi biri ekanini so'ra.",
-            "Xodim qo'shilgach, yuzni tanish uchun rasm kerakligini eslat: rasmni tasdiqdan keyin chiqadigan tugma orqali yoki Xodimlar sahifasidan yuklash mumkin.",
         ]
     else:
         why = "Telegram orqali" if channel == "telegram" else "Sizning rolingiz bilan"

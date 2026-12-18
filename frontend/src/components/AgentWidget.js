@@ -165,12 +165,14 @@ export function Robot({ thinking = false }) {
 }
 
 function RichText({ text }) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
+  const parts = String(text).split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
   return (
     <>
       {parts.map((p, i) =>
         p.length > 4 && p.startsWith("**") && p.endsWith("**") ? (
           <strong key={i}>{p.slice(2, -2)}</strong>
+        ) : p.length > 2 && p.startsWith("*") && p.endsWith("*") ? (
+          <em key={i}>{p.slice(1, -1)}</em>
         ) : (
           <span key={i}>{p}</span>
         )
@@ -204,6 +206,7 @@ export default function AgentWidget() {
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(null);
   const [photo, setPhoto] = useState({});
+  const [pick, setPick] = useState({}); // {actionId: {file, url}} tasdiqdan oldin tanlangan yuz rasmi
   const inputRef = useRef(null);
   const endRef = useRef(null);
   const fileRef = useRef(null);
@@ -276,13 +279,24 @@ export default function AgentWidget() {
   const actOn = async (msgId, a, kind) => {
     setBusyAction(a.id);
     try {
-      const { data } = await api.post(`/api/agent/actions/${a.id}/${kind}`);
+      let body;
+      if (kind === "confirm" && a.action === "add_employee") {
+        body = new FormData();
+        body.append("photo", pick[a.id].file);
+      }
+      const { data } = await api.post(`/api/agent/actions/${a.id}/${kind}`, body);
       patchAction(msgId, a.id, { status: kind === "confirm" ? "done" : "cancelled" });
       setMessages((m) => [...m, data.message]);
       if (kind === "confirm") window.dispatchEvent(new CustomEvent("davaktiv:data-changed"));
     } catch (e) {
-      patchAction(msgId, a.id, { status: "failed", result: { error: errMsgOf(e) } });
-      setMessages((m) => [...m, errorMessage("❌ " + errMsgOf(e))]);
+      const msg = errMsgOf(e);
+      if (a.action === "add_employee" && e.response && e.response.status === 400 && /rasm/i.test(msg)) {
+        // Rasm yaroqsiz: amal ochiq qoladi, boshqa rasm tanlab qayta tasdiqlash mumkin
+        setPick((p) => ({ ...p, [a.id]: { ...(p[a.id] || {}), error: msg } }));
+      } else {
+        patchAction(msgId, a.id, { status: "failed", result: { error: msg } });
+        setMessages((m) => [...m, errorMessage("❌ " + msg)]);
+      }
     }
     setBusyAction(null);
   };
@@ -307,6 +321,14 @@ export default function AgentWidget() {
     const id = photoTarget.current;
     e.target.value = "";
     if (!file || id == null) return;
+    if (typeof id === "string" && id.startsWith("action:")) {
+      const aid = Number(id.slice(7));
+      setPick((p) => {
+        if (p[aid] && p[aid].url) URL.revokeObjectURL(p[aid].url);
+        return { ...p, [aid]: { file, url: URL.createObjectURL(file) } };
+      });
+      return;
+    }
     setPhoto((p) => ({ ...p, [id]: "uploading" }));
     try {
       const fd = new FormData();
@@ -344,9 +366,36 @@ export default function AgentWidget() {
   const renderAction = (m, a) => (
     <div key={a.id} className={"da-action" + (a.action === "delete_employee" ? " danger" : "")}>
       <div className="da-action-text">{a.summary}</div>
+      {a.status === "pending" && a.action === "add_employee" && (
+        <div className="da-photo-pick">
+          {pick[a.id] && pick[a.id].url ? (
+            <img src={pick[a.id].url} alt="Yuz rasmi" className="da-photo-prev" />
+          ) : (
+            <div className="da-photo-prev empty">📷</div>
+          )}
+          <div>
+            <button
+              className="da-btn"
+              disabled={busyAction !== null}
+              onClick={() => {
+                photoTarget.current = "action:" + a.id;
+                fileRef.current && fileRef.current.click();
+              }}
+            >
+              {pick[a.id] && pick[a.id].file ? "Boshqa rasm tanlash" : "📷 Rasm tanlash (majburiy)"}
+            </button>
+            <div className="da-photo-hint">Yuz aniq, to'g'ridan ko'rinadigan JPG/PNG rasm</div>
+            {pick[a.id] && pick[a.id].error && <div className="da-err-inline">{pick[a.id].error}</div>}
+          </div>
+        </div>
+      )}
       {a.status === "pending" ? (
         <div className="da-action-btns">
-          <button className="da-btn ok" disabled={busyAction !== null} onClick={() => actOn(m.id, a, "confirm")}>
+          <button
+            className="da-btn ok"
+            disabled={busyAction !== null || (a.action === "add_employee" && !(pick[a.id] && pick[a.id].file))}
+            onClick={() => actOn(m.id, a, "confirm")}
+          >
             {busyAction === a.id ? "..." : "Tasdiqlash"}
           </button>
           <button className="da-btn" disabled={busyAction !== null} onClick={() => actOn(m.id, a, "cancel")}>
@@ -438,7 +487,7 @@ export default function AgentWidget() {
                       <span className="da-file-dl">Yuklab olish ↓</span>
                     </button>
                   ))}
-                  {m.done_action && m.done_action.action === "add_employee" && renderPhoto(m.done_action.employee_id)}
+                  {m.done_action && m.done_action.action === "add_employee" && !m.done_action.photo && renderPhoto(m.done_action.employee_id)}
                 </div>
               ))}
               {loading && (
@@ -585,6 +634,10 @@ const CSS = `
 .da-action-st{margin-top:8px;font-size:14px;font-weight:600;color:rgba(255,255,255,.7)}
 .da-action-st.done{color:${T.eye}}
 .da-action-st.failed{color:#ffb0b0}
+.da-photo-pick{display:flex;align-items:center;gap:14px;margin-top:12px}
+.da-photo-prev{width:64px;height:64px;border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,.3);flex:none}
+.da-photo-prev.empty{display:grid;place-items:center;font-size:26px;background:rgba(255,255,255,.08)}
+.da-photo-hint{margin-top:4px;font-size:12.5px;color:rgba(255,255,255,.6)}
 .da-err-inline{font-size:13px;color:#ffb0b0}
 .da-file{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;border:1px solid rgba(92,225,255,.4);background:rgba(92,225,255,.1);color:#fff;font:inherit;font-size:15px;cursor:pointer;text-align:left}
 .da-file:hover{background:rgba(92,225,255,.2)}
