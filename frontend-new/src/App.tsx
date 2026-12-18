@@ -359,6 +359,7 @@ export default function App() {
         assistantOpen={assistantOpen}
         onToggleAssistant={() => setAssistantOpen((o) => !o)}
         onOpenAssistant={() => setAssistantOpen(true)}
+        onDataChanged={() => { void reloadLive(); }}
       >
         {activeTab === 'dashboard' && (
           <DashboardPage

@@ -17,7 +17,8 @@ import requests
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
-from core.config import settings
+from core.config import settings, INTERNAL_TOKEN
+from services import telegram as tg
 from core.dependencies import get_current_user
 from core.i18n import tr, bot_lang, get_lang
 from api.face_recognition import onnx_providers
@@ -165,7 +166,8 @@ async def _post_notify(payload: dict):
     try:
         import httpx
         async with httpx.AsyncClient() as client:
-            await client.post(f"{settings.api_base_url}/api/notify", json=payload, timeout=2)
+            await client.post(f"{settings.api_base_url}/api/notify", json=payload, timeout=2,
+                              headers={"X-Internal-Token": INTERNAL_TOKEN})
     except Exception as e:
         logger.error(f"POST notify xatosi: {e}")
 
@@ -232,19 +234,7 @@ def _send_telegram_known(employee_id, name, position, direction, face_b64="", co
                 db_photo_b64 = base64.b64encode(p.read_bytes()).decode()
 
         photo = _merge_photos(face_b64, db_photo_b64)
-        if photo:
-            requests.post(
-                f"https://api.telegram.org/bot{token}/sendPhoto",
-                data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
-                files={"photo": ("davomat.jpg", photo, "image/jpeg")},
-                timeout=15,
-            )
-        else:
-            requests.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
-                timeout=10,
-            )
+        tg.send(msg, "attendance", photo or None, chat_id, "davomat.jpg")
         print(f"✅ Telegram: {full_name} - {action}", flush=True)
     except Exception as e:
         print(f"❌ Telegram xatosi: {e}", flush=True)
@@ -276,19 +266,7 @@ def _send_telegram_unknown(direction, face_b64="", confidence=0.0, camera_id=Non
             f"🕐 {tr('tg_time', L)}: {datetime.now().strftime('%H:%M')}"
         )
         photo = base64.b64decode(face_b64) if face_b64 else b""
-        if photo:
-            requests.post(
-                f"https://api.telegram.org/bot{token}/sendPhoto",
-                data={"chat_id": chat_id, "caption": msg, "parse_mode": "HTML"},
-                files={"photo": ("unknown.jpg", photo, "image/jpeg")},
-                timeout=15,
-            )
-        else:
-            requests.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
-                timeout=10,
-            )
+        tg.send(msg, "unknown", photo or None, chat_id, "unknown.jpg")
         print(f"✅ Telegram: noma'lum shaxs - {action}", flush=True)
     except Exception as e:
         print(f"❌ Telegram xatosi (noma'lum): {e}", flush=True)

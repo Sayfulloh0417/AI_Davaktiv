@@ -1,4 +1,6 @@
 import {
+  AgentConversation,
+  AgentServerMessage,
   AttendanceLog,
   AuthUser,
   BackendConfig,
@@ -269,18 +271,59 @@ export async function setCamerasLive(apiUrl: string, token: string, run: boolean
 
 // ── AI agent ─────────────────────────────────────────────────────────────────
 
-export async function askAgentChat(
-  config: BackendConfig,
-  message: string,
-  _context: Record<string, unknown>,
-  lang: Lang
-): Promise<string> {
-  const res = await fetch(`${config.apiUrl}/api/agent/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, lang }),
+// ── AI agent (suhbat serverda saqlanadi) ───────────────────────────────────
+
+async function agentFetch<T>(config: BackendConfig, token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${config.apiUrl}/api/agent${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(token), ...(init.headers || {}) },
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || data.detail || `Agent xatosi (${res.status})`);
-  return data.reply ?? 'Javob olinmadi.';
+  if (!res.ok) throw await errorFrom(res, `Agent xatosi (${res.status})`);
+  return res.json();
+}
+
+export function getAgentConversation(config: BackendConfig, token: string): Promise<AgentConversation> {
+  return agentFetch(config, token, '/conversation');
+}
+
+export function newAgentConversation(config: BackendConfig, token: string): Promise<AgentConversation> {
+  return agentFetch(config, token, '/conversation/new', { method: 'POST' });
+}
+
+export function askAgentChat(
+  config: BackendConfig,
+  token: string,
+  message: string,
+  lang: Lang
+): Promise<{ reply: string; message: AgentServerMessage }> {
+  return agentFetch(config, token, '/chat', { method: 'POST', body: JSON.stringify({ message, lang }) });
+}
+
+export function confirmAgentAction(
+  config: BackendConfig,
+  token: string,
+  id: number
+): Promise<{ ok: boolean; result: { employee_id: number; full_name: string }; message: AgentServerMessage }> {
+  return agentFetch(config, token, `/actions/${id}/confirm`, { method: 'POST' });
+}
+
+export function cancelAgentAction(
+  config: BackendConfig,
+  token: string,
+  id: number
+): Promise<{ ok: boolean; message: AgentServerMessage }> {
+  return agentFetch(config, token, `/actions/${id}/cancel`, { method: 'POST' });
+}
+
+export async function downloadAgentFile(config: BackendConfig, token: string, url: string, name: string): Promise<void> {
+  const res = await fetch(`${config.apiUrl}${url}`, { headers: authHeaders(token) });
+  if (!res.ok) throw await errorFrom(res, 'Faylni yuklab bo\'lmadi');
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

@@ -106,7 +106,10 @@ def late(date_from: Optional[date] = None, date_to: Optional[date] = None,
                  AttendanceLog.timestamp >= _range(d1)[0],
                  AttendanceLog.timestamp < _range(d2)[1])
          .order_by(AttendanceLog.timestamp.desc()))
-    return [_row(l) for l in q.all()]
+    # Faqat kunning birinchi kirishi: tushlikdan keyingi qayta kirish kechikish emas
+    from services import attendance_stats as st
+    firsts = {(k[0], r["first_in"]) for k, r in st.day_records(db, d1, d2).items() if r["first_in"]}
+    return [_row(l) for l in q.all() if (l.employee_id, l.timestamp) in firsts]
 
 
 @router.get("/report")
@@ -114,17 +117,17 @@ def report(date_from: Optional[date] = None, date_to: Optional[date] = None,
            db: Session = Depends(get_db), user=Depends(get_current_user)):
     d2 = date_to or date.today()
     d1 = date_from or (d2 - timedelta(days=29))
-    logs = (db.query(AttendanceLog)
-            .filter(AttendanceLog.direction == DirectionType.IN,
-                    AttendanceLog.employee_id.isnot(None),
-                    AttendanceLog.timestamp >= _range(d1)[0],
-                    AttendanceLog.timestamp < _range(d2)[1]).all())
+    # Kechikish kunning birinchi kirishi bo'yicha: tushlikdan qaytish kechikish emas
+    from services import attendance_stats as st
+    recs = st.day_records(db, d1, d2)
+    emps = {e.id: e for e in db.query(Employee).all()}
     days, lates = {}, {}
-    for l in logs:
-        d = l.timestamp.date()
-        days.setdefault(l.employee_id, set()).add(d)
-        if l.status == AttendanceStatus.LATE:
-            lates.setdefault(l.employee_id, set()).add(d)
+    for (emp_id, d), r in recs.items():
+        if not r["first_in"]:
+            continue
+        days.setdefault(emp_id, set()).add(d)
+        if emp_id in emps and st.is_late(emps[emp_id], r["first_in"]):
+            lates.setdefault(emp_id, set()).add(d)
     total_days = (d2 - d1).days + 1
     out = []
     for emp in db.query(Employee).filter(Employee.is_active == True).order_by(Employee.full_name).all():

@@ -36,6 +36,7 @@ interface DashboardLayoutProps {
   assistantOpen: boolean;
   onToggleAssistant: () => void;
   onOpenAssistant: () => void;
+  onDataChanged?: () => void;
   children: React.ReactNode;
 }
 
@@ -61,6 +62,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   assistantOpen,
   onToggleAssistant,
   onOpenAssistant,
+  onDataChanged,
   children,
 }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -112,9 +114,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         onToggle={onToggleAssistant}
         lang={lang}
         config={config}
-        employees={employees}
-        logs={logs}
-        todayRows={todayRows}
+        user={user}
+        onDataChanged={onDataChanged}
       />
     </div>
   );

@@ -52,6 +52,10 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+# Backend ichki so'rovlari uchun (masalan, kamera -> /api/notify). Har ishga tushishda yangi.
+import secrets as _secrets
+INTERNAL_TOKEN = _secrets.token_hex(24)
+
 from dotenv import dotenv_values as _dv
 _env_gemini = _dv(BASE_DIR / ".env").get("GEMINI_API_KEY")
 if _env_gemini:

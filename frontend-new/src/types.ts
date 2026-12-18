@@ -93,6 +93,38 @@ export interface BackendConfig {
   telegramEnabled: boolean;
 }
 
+export interface AgentAction {
+  id: number;
+  action: 'add_employee' | 'update_employee' | 'delete_employee';
+  summary: string;
+  status: 'pending' | 'done' | 'cancelled' | 'failed' | 'expired';
+  result?: { employee_id?: number; full_name?: string; error?: string } | null;
+}
+
+export interface AgentFile {
+  name: string;
+  url: string;
+  title: string;
+}
+
+export interface AgentServerMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+  created_at: string | null;
+  actions?: AgentAction[];
+  files?: AgentFile[];
+  error?: boolean;
+  done_action?: { id: number; action: string; employee_id: number; full_name: string };
+}
+
+export interface AgentConversation {
+  conversation_id: number;
+  created_at: string | null;
+  messages: AgentServerMessage[];
+  can_write: boolean;
+}
+
 export interface AgentMessage {
   id: string;
   role: 'user' | 'assistant';

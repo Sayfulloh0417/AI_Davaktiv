@@ -99,3 +99,4 @@ yarl==1.23.0
 python-multipart
 websockets
 onnxruntime
+openpyxl==3.1.5

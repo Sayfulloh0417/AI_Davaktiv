@@ -24,3 +24,4 @@ project_dump*.txt
 *.backup
 backend/students_data.json
 backups/
+agent_reports/

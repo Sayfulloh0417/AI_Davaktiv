@@ -6,10 +6,11 @@ try:
 except Exception as _e:
     print("preload_dlls xatosi:", _e, flush=True)
 
-from fastapi import FastAPI, WebSocket
+import secrets
+from fastapi import FastAPI, WebSocket, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from core.config import settings
+from core.config import settings, INTERNAL_TOKEN
 from core.database import engine, Base
 import models
 from typing import List
@@ -63,7 +64,10 @@ async def notifications_ws(websocket: WebSocket):
         notification_manager.disconnect(websocket)
 
 @app.post("/api/notify")
-async def notify(request: dict):
+async def notify(request: dict, x_internal_token: str = Header("")):
+    # Faqat backendning o'zi (kamera oqimi) chaqira oladi: tashqaridan soxta xabar yuborib bo'lmaydi
+    if not secrets.compare_digest(x_internal_token, INTERNAL_TOKEN):
+        raise HTTPException(403, "Ruxsat yo'q")
     await notification_manager.broadcast(request)
     return {"ok": True}
 
@@ -82,10 +86,12 @@ app.include_router(agent_router)
 @app.on_event("startup")
 async def start_cams():
     import os, asyncio
-    if os.getenv("AUTO_START_CAMERAS", "1") != "1":
-        return
     from api import camera
     camera._main_loop = asyncio.get_event_loop()
+    from services import agent_jobs
+    agent_jobs.start()
+    if os.getenv("AUTO_START_CAMERAS", "1") != "1":
+        return
     asyncio.get_event_loop().run_in_executor(None, camera.start_cameras)
 
 @app.get("/")
